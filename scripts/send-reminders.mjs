@@ -76,9 +76,12 @@ for (const [uid, u] of groups) {
       habitList ??= (await db.doc(`users/${uid}/planner/habits`).get()).data()?.list || [];
       const m = (await db.doc(`users/${uid}/planner/m${String(x.hab).slice(0, 7)}`).get()).data() || {};
       const day = +String(x.hab).slice(8);
-      const left = habitList.filter(h => !(m.c?.[h.id] || []).includes(day) && !(m.s?.[h.id] || []).includes(day));
+      // hid: one habit's own reminder. habs: the habits planned that day (older schedules have neither).
+      const pool = x.hid ? habitList.filter(h => h.id === x.hid)
+        : Array.isArray(x.habs) ? habitList.filter(h => x.habs.includes(h.id)) : habitList;
+      const left = pool.filter(h => !(m.c?.[h.id] || []).includes(day) && !(m.s?.[h.id] || []).includes(day));
       if (!left.length) { skipped++; continue; }
-      body = `${left.length} left today: ${left.slice(0, 3).map(h => h.name).join(', ')}${left.length > 3 ? '…' : ''}`;
+      if (!x.hid) body = `${left.length} left today: ${left.slice(0, 3).map(h => h.name).join(', ')}${left.length > 3 ? '…' : ''}`;
     }
     const payload = JSON.stringify({ title: x.title || '2027 planner', body, tag: x.id, url: x.url || './' });
     await send(uid, subs, gone, payload);

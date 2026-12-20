@@ -38,7 +38,7 @@ const snap=m=>Math.round(m/15)*15;
 let me=null,mode='loading',ready=false,slow=false,pending=false,unsub=null,email='';
 const docs={},dirty=new Set(),timers={},writing={};
 let st={view:'day',day:clamp(today()),wk:null,ym:null,wm:'grid'};
-let undoFn=null,toastT=null,refocus=null,drag=null,noClick=false,lastKey='',focus=null,lastSlot={};
+let undoFn=null,toastT=null,refocus=null,drag=null,noClick=false,lastKey='',focus=null,lastSlot={},fDone=null,fRest=false,fAc=null,lastGradeCls='';
 const openSteps=new Set();
 let lcache=new Map(),scache=new Map();
 
@@ -56,6 +56,39 @@ const mk=s=>'m'+s.slice(0,7);
 const wk=s=>'w'+monday(s);
 const tasks=s=>docs[wk(s)]?.days?.[s]||[];
 const clsColor=id=>{const c=clsOf(id);return c?col(c.color):'var(--c1)'};
+const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const lsSet=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}};
+const ordinal=n=>n+((n%100>10&&n%100<14)?'th':(['th','st','nd','rd'][n%10]||'th'));
+const fmtN=n=>Number.isInteger(+n)?String(+n):(+n).toFixed(1);
+
+/* repeating plans: docs.rep.list = [{id,t,at,dur,cls,f:'d'|'w'|'m',days,n,from,until,sk:{date:1},dn:{date:1}}] */
+const reps=()=>docs.rep?.list||[];
+function repOn(r,s){
+ if(!isDate(r.from)||s<r.from||(isDate(r.until)&&s>r.until)||r.sk?.[s])return false;
+ if(r.f==='d')return true;
+ if(r.f==='m')return +s.slice(8)===+r.from.slice(8);
+ const days=Array.isArray(r.days)&&r.days.length?r.days:[dow(r.from)];
+ if(!days.includes(dow(s)))return false;
+ const n=+r.n||1;return n<2||Math.round((pd(monday(s))-pd(monday(r.from)))/6048e5)%n===0;
+}
+const occ=s=>reps().filter(r=>repOn(r,s));
+const repDone=(r,s)=>!!r.dn?.[s];
+const RP=[['','Doesn\'t repeat'],['d','Every day'],['wd','Every weekday (Mon–Fri)'],['w','Every week'],['2w','Every 2 weeks'],['m','Every month']];
+const isWkdays=a=>Array.isArray(a)&&a.length===5&&[0,1,2,3,4].every(i=>a.includes(i));
+const rpKey=r=>!r?'':r.f==='d'?'d':r.f==='m'?'m':(+r.n||1)>1?'2w':isWkdays(r.days)?'wd':'w';
+function repSpec(rp,f,day){const days=[0,1,2,3,4,5,6].filter(k=>f['wd'+k]);return rp==='d'?{f:'d'}:rp==='m'?{f:'m'}:rp==='wd'?{f:'w',days:[0,1,2,3,4],n:1}:{f:'w',days:days.length?days:[dow(day)],n:rp==='2w'?2:1}}
+function repTxt(r){if(r.f==='d')return 'every day';if(r.f==='m')return `every month on the ${ordinal(+r.from.slice(8))}`;const n=+r.n||1;if(n<2&&isWkdays(r.days))return 'every weekday';const days=(Array.isArray(r.days)&&r.days.length?r.days:[dow(r.from)]).slice().sort((a,b)=>a-b);return `every ${n>1?'2 weeks':'week'} on ${days.map(i=>WD7[i]).join(', ')}`}
+const wdChecks=sel=>WD7.map((d,i)=>`<label class="wdl"><input type="checkbox" name="wd${i}"${sel.includes(i)?' checked':''}><span>${d}</span></label>`).join('');
+const TRP={d:'daily',w:'weekly','2w':'every 2 weeks',m:'monthly'};
+function nextDue(s,rp){if(rp==='d')return add(s,1);if(rp==='w')return add(s,7);if(rp==='2w')return add(s,14);if(rp==='m'){const d=pd(s),m=d.getMonth()+1,y=d.getFullYear()+Math.floor(m/12),mm=m%12;return ds(new Date(y,mm,Math.min(d.getDate(),dim(y,mm))))}return ''}
+
+/* mood: month doc md = {day: 1..5}, ml = {day: one line} */
+const MOODS=[[1,'Awful','😫','#8a7fb5'],[2,'Bad','🙁','#4f8ad8'],[3,'Okay','😐','#d4ad2f'],[4,'Good','🙂','#4caf6e'],[5,'Great','😄','#ff7a45']];
+const moodOf=s=>{const v=+(docs[mk(s)]?.md?.[+s.slice(8)]);return v>=1&&v<=5?v:0};
+
+/* focus log: month doc f = [{d:day, m:minutes, c:classId}] */
+const fOn=s=>(docs[mk(s)]?.f||[]).filter(e=>e&&e.d===+s.slice(8));
+const fMin=s=>fOn(s).reduce((a,e)=>a+(+e.m||0),0);
 
 /* saving */
 function mutate(k,def,fn,re=true){
@@ -85,14 +118,36 @@ const isDone=(h,s)=>inM('c',h,s);
 const isSkip=(h,s)=>inM('s',h,s);
 const skipUsed=(h,s)=>{const m=monday(s);for(let i=0;i<7;i++){const d=add(m,i);if(d!==s&&isSkip(h,d))return true}return false};
 function sinceOf(x){if(isDate(x.since))return x.since;if(scache.has(x.id))return scache.get(x.id);const t=clamp(today());let r=t;for(let d=MIN;d<=t;d=add(d,1))if(isDone(x.id,d)){r=d;break}scache.set(x.id,r);return r}
-function streak(h){let d=clamp(today());if(!isDone(h,d)&&!isSkip(h,d))d=add(d,-1);let n=0;while(d>=MIN&&(isDone(h,d)||isSkip(h,d))){if(isDone(h,d))n++;d=add(d,-1)}return n}
-function best(h){let b=0,n=0;const end=clamp(today());for(let d=MIN;d<=end;d=add(d,1)){if(isDone(h,d)){n++;if(n>b)b=n}else if(!isSkip(h,d))n=0}return b}
-function score(x){const t=clamp(today());let from=add(t,-29);const sn=sinceOf(x);if(from<sn)from=sn;let dn=0,tot=0;for(let d=from;d<=t;d=add(d,1)){if(isSkip(x.id,d))continue;if(isDone(x.id,d)){dn++;tot++}else if(d!==t)tot++}return tot?Math.round(dn/tot*100):null}
-function toggle(h,s){mutate(mk(s),{c:{}},d=>{d.c||(d.c={});const a=d.c[h]||(d.c[h]=[]),n=+s.slice(8),i=a.indexOf(n);if(i<0){a.push(n);const k=d.s?.[h];if(k&&k.includes(n))k.splice(k.indexOf(n),1)}else a.splice(i,1)})}
+/* habit schedules: sch 'd' (every day), 'days' (days:[0..6], Monday=0) or 'wk' (per times a week); goal/unit for counted habits; rem = own reminder time */
+const hDays=x=>x.sch==='days'&&Array.isArray(x.days)&&x.days.length?x.days:null;
+const weekly=x=>x.sch==='wk'&&+x.per>0;
+const offDay=(x,s)=>{const d=hDays(x);return !!d&&!d.includes(dow(s))};
+const goalOf=x=>Math.max(1,Math.min(99,Math.round(+x.goal||1)));
+const cntOf=(x,s)=>{const v=docs[mk(s)]?.n?.[x.id]?.[+s.slice(8)];return v!=null?+v:isDone(x.id,s)?goalOf(x):0};
+function wkDone(id,s,before){const m=monday(s);let n=0;for(let i=0;i<7;i++){const d=add(m,i);if(before&&d>=s)break;if(isDone(id,d))n++}return n}
+const need=(x,s)=>weekly(x)?isDone(x.id,s)||wkDone(x.id,s,true)<+x.per:!offDay(x,s);
+const wkMet=(x,m)=>wkDone(x.id,m)>=+x.per;
+function wkRun(x,cur){const last=monday(clamp(today())),first=monday(MIN);if(cur){let m=last,n=wkMet(x,m)?1:0;m=add(m,-7);while(m>=first&&wkMet(x,m)){n++;m=add(m,-7)}return n}let b=0,n=0;for(let m=first;m<=last;m=add(m,7)){if(wkMet(x,m)){n++;if(n>b)b=n}else if(m<last)n=0}return b}
+function streak(x){if(weekly(x))return wkRun(x,true);const h=x.id;let d=clamp(today());if(!isDone(h,d)&&!isSkip(h,d))d=add(d,-1);let n=0;while(d>=MIN&&(isDone(h,d)||isSkip(h,d)||offDay(x,d))){if(isDone(h,d))n++;d=add(d,-1)}return n}
+function best(x){if(weekly(x))return wkRun(x,false);const h=x.id;let b=0,n=0;const end=clamp(today());for(let d=MIN;d<=end;d=add(d,1)){if(isDone(h,d)){n++;if(n>b)b=n}else if(!isSkip(h,d)&&!offDay(x,d)&&d!==end)n=0}return b}
+function score(x){const t=clamp(today());let from=add(t,-29);const sn=sinceOf(x);if(from<sn)from=sn;
+ if(weekly(x)){let dn=0;for(let d=from;d<=t;d=add(d,1))if(isDone(x.id,d))dn++;const days=Math.round((pd(t)-pd(from))/864e5)+1;return Math.min(100,Math.round(dn/Math.max(1,Math.round(days/7*x.per))*100))}
+ let dn=0,tot=0;for(let d=from;d<=t;d=add(d,1)){if(isSkip(x.id,d))continue;if(isDone(x.id,d)){dn++;tot++}else if(d!==t&&!offDay(x,d))tot++}return tot?Math.round(dn/tot*100):null}
+function toggle(h,s){mutate(mk(s),{c:{}},d=>{d.c||(d.c={});const a=d.c[h]||(d.c[h]=[]),n=+s.slice(8),i=a.indexOf(n);if(i<0){a.push(n);const k=d.s?.[h];if(k&&k.includes(n))k.splice(k.indexOf(n),1)}else a.splice(i,1);if(d.n?.[h])delete d.n[h][n]})}
 function setSkip(h,s,on){mutate(mk(s),{c:{}},d=>{d.s||(d.s={});const a=d.s[h]||(d.s[h]=[]),n=+s.slice(8),i=a.indexOf(n);if(on&&i<0)a.push(n);if(!on&&i>=0)a.splice(i,1)})}
+function setCount(x,s,v){const g=goalOf(x);mutate(mk(s),{c:{}},d=>{const day=+s.slice(8);d.n||(d.n={});const m=d.n[x.id]||(d.n[x.id]={});if(v>0)m[day]=v;else delete m[day];d.c||(d.c={});const a=d.c[x.id]||(d.c[x.id]=[]),i=a.indexOf(day);if(v>=g){if(i<0)a.push(day);const k=d.s?.[x.id];if(k&&k.includes(day))k.splice(k.indexOf(day),1)}else if(i>=0)a.splice(i,1)})}
+const PX={'Drink 8 glasses of water':{goal:8,unit:'glasses'}};
 function addHabit(name){
  if(habits().length>=10)return;
- mutate('habits',{list:[]},d=>{const used=d.list.map(x=>x.color);d.list.push({id:uid(),name,since:clamp(today()),color:COLORS.find(c=>!used.includes(c))||COLORS[d.list.length%COLORS.length]})});
+ mutate('habits',{list:[]},d=>{const used=d.list.map(x=>x.color);d.list.push({id:uid(),name,since:clamp(today()),color:COLORS.find(c=>!used.includes(c))||COLORS[d.list.length%COLORS.length],...(PX[name]||{})})});
+}
+function schTxt(x){const g=goalOf(x),d=hDays(x);let t=weekly(x)?`${x.per}× a week`:d?(isWkdays(d)?'Weekdays':d.slice().sort((a,b)=>a-b).map(i=>WD7[i]).join(', ')):'Every day';if(g>1)t+=` · ${g}${x.unit?' '+x.unit:''} a day`;if(tm(x.rem)!=null)t+=` · reminder ${fT(tm(x.rem))}`;return t}
+function habRow(x,s){
+ const id=esc(x.id),on=isDone(x.id,s),sk=isSkip(x.id,s),wkly=weekly(x),off=!on&&!sk&&!need(x,s),g=goalOf(x),n=g>1?cntOf(x,s):0,k=streak(x),sc=score(x),can=!wkly&&!on&&!sk&&!off&&!skipUsed(x.id,s),wc=wkly?wkDone(x.id,s):0;
+ const info=sk?'Skip day used':wkly?`${wc}/${x.per} this week${wc>=+x.per?' ✓':''}${k?` · ${k} week streak`:''}`:off?'Rest day, not planned today':`${k?`${k} day streak`:'Start a streak'}${sc!=null?` · ${sc}% of the last 30 days`:''}`;
+ const unit=x.unit?' '+esc(x.unit):'',prog=g>1?`${n}/${g}${unit} · `:'';
+ const lbl=g>1?` aria-label="${esc(x.name)}: ${n} of ${g}${unit}. ${on?'Done. Tap to start again.':'Tap to add one.'}"`:'';
+ return `<div class="habr${off?' off':''}"><button class="hab${on?' on':''}${sk?' sk':''}" data-a="${g>1?'hinc':'tog'}" data-h="${id}" data-d="${s}" aria-pressed="${on}"${lbl} ${habOf(x)}><span class="tick">${g>1&&!on?`<b>${n}</b>`:''}</span><span class="nm">${esc(x.name)}<small>${prog}${info}</small></span></button>${g>1&&n>0&&!on?`<button class="skip" data-a="hdec" data-h="${id}" data-d="${s}" aria-label="Take one off ${esc(x.name)}">−1</button>`:sk?`<button class="skip" data-a="unskip" data-h="${id}" data-d="${s}">Undo skip</button>`:can?`<button class="skip" data-a="skip" data-h="${id}" data-d="${s}" title="One free skip a week keeps your streak alive">Skip</button>`:''}</div>`;
 }
 
 /* timetable */
@@ -109,6 +164,7 @@ function blocks(s){
  const out=[];
  if(!holOn(s)){const L=letter(s),dw=dow(s),ab=TT().ab;for(const sl of TT().slots||[]){if(sl.day!==dw)continue;if(ab&&sl.wk&&sl.wk!==L)continue;const c=clsOf(sl.cls);if(!c)continue;const a=tm(sl.start),b=tm(sl.end);if(a==null||b==null||b<=a)continue;out.push({k:'c',s:a,e:b,t:c.name,room:c.room||'',color:col(c.color),cls:c.id})}}
  tasks(s).forEach((x,i)=>{const a=tm(x.at);if(a==null)return;out.push({k:'i',s:a,e:a+(+x.dur||60),t:x.t,done:!!x.done,i,color:clsColor(x.cls)})});
+ for(const r of occ(s)){const a=tm(r.at);if(a==null)continue;out.push({k:'r',s:a,e:a+(+r.dur||60),t:r.t,done:repDone(r,s),r:r.id,color:clsColor(r.cls)})}
  return out.sort((a,b)=>a.s-b.s||b.e-a.e);
 }
 function lay(items){
@@ -141,6 +197,7 @@ function grid(dates,one){
    const a=Math.max(b.s,hs*60),z=Math.min(b.e,he*60);if(z<=a)continue;
    const top=(a-hs*60)/60*H,hh=Math.max(18,(z-a)/60*H-2),pos=`top:${top}px;height:${hh}px;left:calc(${b.l/b.n*100}% + 2px);width:calc(${100/b.n}% - 4px)`;
    if(b.k==='c')h+=`<button class="blk cls" data-a="cls" data-c="${esc(b.cls)}" data-d="${s}" style="--b:${b.color};${pos}" aria-label="${esc(b.t)} class, ${fT(b.s)} to ${fT(b.e)}"><b>${esc(b.t)}</b><span>${fT(b.s)}${b.room?' · '+esc(b.room):''}</span></button>`;
+   else if(b.k==='r')h+=`<button class="blk rep${b.done?' done':''}" data-a="redit" data-r="${esc(b.r)}" data-d="${s}" style="--b:${b.color};${pos}" aria-label="${esc(b.t)}, repeats, ${fT(b.s)} to ${fT(b.e)}. Drag to change just this day."><b><i class="rp" aria-hidden="true">↻</i>${esc(b.t)}</b><span>${fT(b.s)}–${fT(b.e)}</span><span class="rz" aria-hidden="true"></span></button>`;
    else h+=`<button class="blk${b.done?' done':''}" data-a="edit" data-d="${s}" data-i="${b.i}" style="--b:${b.color};${pos}" aria-label="${esc(b.t)}, ${fT(b.s)} to ${fT(b.e)}. Drag to move, drag the bottom edge to resize."><b>${esc(b.t)}</b><span>${fT(b.s)}–${fT(b.e)}</span><span class="rz" aria-hidden="true"></span></button>`;
   }
   if(s===t&&now>=hs*60&&now<he*60)h+=`<div class="nowl" style="top:${(now-hs*60)/60*H}px"></div>`;
@@ -150,55 +207,87 @@ function grid(dates,one){
 }
 function taskList(s,list){return list.map(([x,i])=>`<div class="task${x.done?' done':''}"><button class="cb${x.done?' on':''}" data-a="tdn" data-d="${s}" data-i="${i}" aria-pressed="${!!x.done}" aria-label="Done: ${esc(x.t)}"></button><button class="tt" data-a="edit" data-d="${s}" data-i="${i}">${x.at&&tm(x.at)!=null?`<em>${fT(tm(x.at))}</em>`:''}${esc(x.t)}</button><button class="x" data-a="tdel" data-d="${s}" data-i="${i}" aria-label="Delete ${esc(x.t)}">×</button></div>`).join('')}
 const idx=s=>tasks(s).map((x,i)=>[x,i]);
+function repRows(s,list){return list.map(r=>{const dn=repDone(r,s),id=esc(r.id);return `<div class="task${dn?' done':''}"><button class="cb${dn?' on':''}" data-a="rdn" data-r="${id}" data-d="${s}" aria-pressed="${dn}" aria-label="Done: ${esc(r.t)}"></button><button class="tt" data-a="redit" data-r="${id}" data-d="${s}">${tm(r.at)!=null?`<em>${fT(tm(r.at))}</em>`:''}<i class="rp" title="Repeats ${esc(repTxt(r))}">↻</i>${esc(r.t)}</button><button class="x" data-a="rskip" data-r="${id}" data-d="${s}" aria-label="Skip ${esc(r.t)} on ${fD(s)}">×</button></div>`}).join('')}
 function todoRow(x,brief){
  const c=clsOf(x.cls),sp=x.steps||[],sd=sp.filter(s=>s.done).length,T=today(),id=esc(x.id);
  return `<div class="todo${x.done?' done':''}"><button class="cb${x.done?' on':''}" data-a="tdone" data-id="${id}" aria-pressed="${!!x.done}" aria-label="Done: ${esc(x.t)}"></button><div class="tm"><button class="tt" data-a="tedit" data-id="${id}">${esc(x.t)}</button>
- <div class="meta">${c?`<span class="pill" style="--b:${col(c.color)}">${esc(c.name)}</span>`:''}${x.due?`<span class="${x.due<T&&!x.done?'late':''}">${x.due<T&&!x.done?'Overdue · ':'Due '}${rel(x.due)}</span>`:''}${sp.length?`<span>${sd}/${sp.length} steps</span>`:''}</div>
+ <div class="meta">${c?`<span class="pill" style="--b:${col(c.color)}">${esc(c.name)}</span>`:''}${x.due?`<span class="${x.due<T&&!x.done?'late':''}">${x.due<T&&!x.done?'Overdue · ':'Due '}${rel(x.due)}</span>`:''}${sp.length?`<span>${sd}/${sp.length} steps</span>`:''}${TRP[x.rp]?`<span>↻ ${TRP[x.rp]}</span>`:''}</div>
  ${brief?'':`<details data-id="${id}"${openSteps.has(x.id)?' open':''}><summary>${sp.length?'Steps':'Add steps'}</summary>${sp.map((s,j)=>`<div class="task${s.done?' done':''}"><button class="cb${s.done?' on':''}" data-a="tstep" data-id="${id}" data-j="${j}" aria-pressed="${!!s.done}" aria-label="Done: ${esc(s.t)}"></button><span>${esc(s.t)}</span><button class="x" data-a="tsdel" data-id="${id}" data-j="${j}" aria-label="Remove step">×</button></div>`).join('')}<form class="add" data-f="tstep" data-id="${id}"><input id="ts-${id}" name="t" maxlength="100" placeholder="Add a step" aria-label="New step"><button>Add</button></form></details>`}</div>
  ${brief?'':`<button class="x" data-a="tdel2" data-id="${id}" aria-label="Delete ${esc(x.t)}">×</button>`}</div>`;
 }
 function cdChips(){const T=today(),l=cds().filter(x=>isDate(x.date)&&x.date>=T).sort((a,b)=>a.date<b.date?-1:1).slice(0,4);if(!l.length)return '';return `<div class="cds">${l.map(x=>{const n=daysTo(x.date);return `<button class="cdc" data-a="tab" data-v="todo">${n?`<b>${n}</b> day${n===1?'':'s'} to ${esc(x.t)}`:`<b>Today:</b> ${esc(x.t)}`}</button>`}).join('')}</div>`}
 const ftxt=()=>{const l=Math.max(0,Math.round((focus.end-Date.now())/1000));return Math.floor(l/60)+':'+pad(l%60)};
+/* focus timer: the running session is kept in localStorage so it survives the app being closed */
+const FKEY='p27focus';
+const fPct=()=>focus?Math.min(100,Math.max(0,(Date.now()-focus.start)/(focus.end-focus.start)*100)):0;
+function fPref(){let p={};try{p=JSON.parse(lsGet('p27fpref')||'{}')||{}}catch(e){}return {len:+p.len||25,brk:p.brk==null?5:+p.brk,cls:p.cls||''}}
+function fSave(){lsSet(FKEY,focus?JSON.stringify({start:focus.start,end:focus.end,len:focus.len,brk:focus.brk,cls:focus.cls||'',mode:focus.mode,nx:focus.nx||null}):null)}
+function chime(ac){if(!ac)return;try{ac.resume?.();[0,.35].forEach((t,i)=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=i?1046:784;g.gain.value=.08;o.connect(g).connect(ac.destination);o.start(ac.currentTime+t);o.stop(ac.currentTime+t+.5)})}catch(e){}}
+function fNotify(title,body){if(!document.hidden||!('Notification' in window)||Notification.permission!=='granted')return;navigator.serviceWorker?.getRegistration().then(r=>r?.showNotification(title,{body,icon:'icons/icon-192.png',badge:'icons/icon-192.png',tag:'focus'})).catch(()=>{})}
+function logFocus(min,cls,start){min=Math.round(min);if(!(min>=1))return;const s=ds(new Date(start));if(s<MIN||s>MAX)return;mutate(mk(s),{c:{}},d=>{(d.f||(d.f=[])).push(cls?{d:+s.slice(8),m:min,c:cls}:{d:+s.slice(8),m:min})},false)}
+function fStart(o){clearInterval(focus?.iv);let ac=fAc;if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}fAc=ac;try{ac?.resume?.()}catch(e){}fDone=null;const now=Date.now();focus={...o,start:now,end:now+o.len*60e3,iv:setInterval(fTick,1000)};fSave();renderNow()}
+function fTick(){if(!focus)return;if(Date.now()>=focus.end){fEnd(true);return}const f=document.getElementById('ft');if(f)f.textContent=ftxt();const p=document.getElementById('fp');if(p)p.style.width=fPct()+'%'}
+function fEnd(finished){
+ const f=focus;if(!f)return;clearInterval(f.iv);focus=null;fSave();
+ if(f.mode==='brk'){fDone=finished&&f.nx?{...f.nx,after:1}:null;if(finished){chime(fAc);fNotify('Break over','Ready for another round?');toast('Break over. Ready for another round?')}}
+ else{const min=finished?f.len:Math.floor((Date.now()-f.start)/60e3);logFocus(min,f.cls,f.start);
+  if(finished){fDone={len:f.len,brk:f.brk,cls:f.cls};chime(fAc);fNotify('Focus session done',`${f.len} minutes${clsOf(f.cls)?' of '+clsOf(f.cls).name:''}. ${f.brk?`Take a ${f.brk} minute break.`:'Nice work.'}`);toast(`Nice! ${f.len} minutes of focus logged.`)}
+  else{fDone=null;toast(min>=1?`Stopped. Logged ${durTxt(min)} of focus.`:'Focus stopped.')}}
+ if(st.view==='day')renderNow();else safeRender();
+}
+function fRestore(){let o=null;try{o=JSON.parse(lsGet(FKEY)||'null')}catch(e){}if(!o||!(o.end>0)||focus)return;if(Date.now()<o.end){focus={...o,iv:setInterval(fTick,1000)};renderNow();return}lsSet(FKEY,null);if(o.mode!=='brk'){logFocus(o.len,o.cls,o.start);fDone={len:o.len,brk:o.brk,cls:o.cls};toast(`Your ${o.len} minute focus session finished while you were away. It's logged.`);renderNow()}}
 function nowHTML(){
- const t=today(),n=nowMin(),bl=blocks(t).filter(b=>!(b.k==='i'&&b.done));
+ const t=today(),n=nowMin(),bl=blocks(t).filter(b=>!(b.k!=='c'&&b.done)),fm=fMin(t);
  const c=bl.find(b=>b.s<=n&&n<b.e),nx=bl.find(b=>b.s>n);
  const later=tasks(t).some(x=>!x.done&&tm(x.at)!=null&&tm(x.at)>=n);
  return `<div><span class="nl">Now</span>${c?`<b class="nt">${esc(c.t)}</b><span>${durTxt(c.e-n)} left${c.room?' · '+esc(c.room):''}</span>`:`<b class="nt">Free time</b><span>${nx?'Nothing on until '+fT(nx.s):'Nothing else planned today'}</span>`}</div>
  <div><span class="nl">Next</span>${nx?`<b class="nt">${esc(nx.t)}</b><span>${fT(nx.s)} · in ${durTxt(nx.s-n)}${nx.room?' · '+esc(nx.room):''}</span>`:'<b class="nt">All clear</b><span>Nothing else on the timeline</span>'}</div>
- <div class="nacts"><button class="nb2${focus?' on':''}" data-a="focus">${focus?`Stop focus · <span id="ft">${ftxt()}</span>`:'Focus for 25 min'}</button>${later?'<button class="nb2" data-a="push">Running late? Push the rest back 15 min</button>':''}</div>`;
+ <div class="nacts">${focus?`<button class="nb2 on" data-a="focus">Stop ${focus.mode==='brk'?'break':'focus'} · <span id="ft">${ftxt()}</span></button><span class="fst">${focus.mode==='brk'?'Break time':esc(clsOf(focus.cls)?.name||'Focusing')}</span>`:fDone?`${fDone.brk&&!fDone.after?`<button class="nb2 on" data-a="fbrk">Take a ${fDone.brk} min break</button>`:''}<button class="nb2" data-a="fagain">Another ${fDone.len} min</button><button class="nb2" data-a="fdone">Done for now</button>`:'<button class="nb2" data-a="focus">Focus timer</button>'}${later?'<button class="nb2" data-a="push">Running late? Push the rest back 15 min</button>':''}${fm?`<span class="fst">${durTxt(fm)} focused today</span>`:''}</div>${focus?`<div class="fbar" aria-hidden="true"><i id="fp" style="width:${fPct()}%"></i></div>`:''}`;
 }
 function renderNow(){
  if(drag)return;const el=$('#now');if(el)el.innerHTML=nowHTML();
  const hs=HS(),he=HE(),n=nowMin();document.querySelectorAll('.nowl').forEach(l=>{if(n<hs*60||n>=he*60)l.remove();else l.style.top=(n-hs*60)/60*H+'px'});
 }
 
+const clsTabs=v=>`<div class="seg sp" role="group" aria-label="Classes pages"><button data-a="tab" data-v="timetable" aria-pressed="${v==='timetable'}">Timetable</button><button data-a="tab" data-v="grades" aria-pressed="${v==='grades'}">Grades</button></div>`;
+function focusCard(days){
+ const fd=days.map(fMin),ft=fd.reduce((a,b)=>a+b,0),mx=Math.max(30,...fd),by={};
+ for(const s of days)for(const e of fOn(s)){const k=clsOf(e.c)?e.c:'';by[k]=(by[k]||0)+(+e.m||0)}
+ return `<section class="card"><h3>Focus this week</h3>${ft?`<p class="muted">${durTxt(ft)} in total</p><div class="fdays" aria-hidden="true">${days.map((s,i)=>`<div><span class="fb"><i style="height:${Math.round(fd[i]/mx*100)}%"></i></span><span>${WD7[dow(s)].slice(0,2)}</span></div>`).join('')}</div>${Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([k,m])=>{const c=clsOf(k);return `<div class="row fsub"><span class="pill" style="--b:${c?col(c.color):'#6b6f86'}">${esc(c?.name||'No subject')}</span><b>${durTxt(m)}</b></div>`}).join('')}`:'<p class="empty">Use the focus timer on the Today page and your study time shows up here, split by subject.</p>'}</section>`;
+}
 const V={
 day(){
- const s=st.day,T=today(),h=habits(),d=pd(s),done=h.filter(x=>isDone(x.id,s)).length,pct=h.length?Math.round(done/h.length*100):0;
- const left=daysTo('2027-01-01'),doy=Math.round((d-pd('2027-01-01'))/864e5)+1,hol=holOn(s),L=letter(s);
+ const s=st.day,T=today(),h=habits(),d=pd(s),ns=h.filter(x=>need(x,s)),done=ns.filter(x=>isDone(x.id,s)).length,pct=ns.length?Math.round(done/ns.length*100):0;
+ const doy=Math.round((d-pd('2027-01-01'))/864e5)+1,hol=holOn(s),L=letter(s);
  const sub=(s<'2027-01-01'?`Warm-up month: 2027 starts in ${Math.round((pd('2027-01-01')-d)/864e5)} days`:`Day ${doy} of 365`)+(L?` · Week ${L}`:'')+(hol?` · ${esc(hol.name||'Holiday')}`:'');
  const due=todos().filter(x=>!x.done&&x.due&&x.due<=add(T,3)).sort((a,b)=>a.due<b.due?-1:1);
- const any=idx(s).filter(([x])=>tm(x.at)==null);
- return `<div class="row head"><div class="dn"><button class="nb" data-a="dprev" aria-label="Previous day">‹</button><div><h2>${WD[d.getDay()]}, ${MN[d.getMonth()]} ${d.getDate()}</h2><p>${sub}</p></div><button class="nb" data-a="dnext" aria-label="Next day">›</button></div>${s!==clamp(T)?'<button class="ghost" data-a="dtoday">Back to today</button>':''}<button class="pri sp" data-a="newitem">+ Add to day</button></div>
+ const any=idx(s).filter(([x])=>tm(x.at)==null),ra=occ(s).filter(r=>tm(r.at)==null),unf=tasks(s).filter(x=>!x.done).length;
+ const showMv=unf>0&&add(s,1)<=MAX&&(s<T||(s===T&&nowMin()>=17*60));
+ const yd=add(T,-1),yu=s===T&&yd>=MIN?tasks(yd).filter(x=>!x.done).length:0,showCarry=yu>0&&lsGet('p27carry')!==T;
+ const mo=moodOf(s),ml=docs[mk(s)]?.ml?.[+s.slice(8)]||'';
+ return `<div class="row head"><div class="dn"><button class="nb" data-a="dprev" aria-label="Previous day">‹</button><div><h2>${WD[d.getDay()]}, ${MN[d.getMonth()]} ${d.getDate()}</h2><p>${sub}</p></div><button class="nb" data-a="dnext" aria-label="Next day">›</button></div>${s!==clamp(T)?'<button class="ghost" data-a="dtoday">Back to today</button>':''}${showMv?`<button class="ghost" data-a="mvtom" data-d="${s}">Move ${unf} unfinished to ${s===T?'tomorrow':fD(add(s,1))}</button>`:''}<button class="pri sp" data-a="newitem">+ Add to day</button></div>
+ ${showCarry?`<div class="carry"><span>${yu} thing${yu===1?'':'s'} from yesterday ${yu===1?'wasn\'t':'weren\'t'} done.</span><button class="pri" data-a="carryy">Move to today</button><button class="ghost" data-a="carryx">Leave ${yu===1?'it':'them'}</button></div>`:''}
  ${s===T?`<section class="nowc" id="now" aria-live="polite">${nowHTML()}</section>`:''}
  ${cdChips()}
  <div class="dayg">
  <section class="card tl"><h3>Your day</h3><p class="muted">Tap an empty time to add something. Drag a block to move it, or its bottom edge to change how long it is.</p>${grid([s],true)}</section>
  <div class="side">
  <section class="card oh"><h3>Habits</h3>
-  ${h.length?`<div class="meter"><b>${done}/${h.length}</b><span>done${s===T?' today':''}</span><div class="bar"><i style="width:${pct}%"></i></div></div>`:''}
-  ${h.map(x=>{const on=isDone(x.id,s),sk=isSkip(x.id,s),k=streak(x.id),sc=score(x),can=!on&&!sk&&!skipUsed(x.id,s);return `<div class="habr"><button class="hab${on?' on':''}${sk?' sk':''}" data-a="tog" data-h="${esc(x.id)}" data-d="${s}" aria-pressed="${on}" ${habOf(x)}><span class="tick"></span><span class="nm">${esc(x.name)}<small>${sk?'Skip day used':k?`${k} day streak`:'Start a streak'}${sc!=null?` · ${sc}% of the last 30 days`:''}</small></span></button>${sk?`<button class="skip" data-a="unskip" data-h="${esc(x.id)}" data-d="${s}">Undo skip</button>`:can?`<button class="skip" data-a="skip" data-h="${esc(x.id)}" data-d="${s}" title="One free skip a week keeps your streak alive">Skip</button>`:''}</div>`}).join('')}
+  ${ns.length?`<div class="meter"><b>${done}/${ns.length}</b><span>done${s===T?' today':''}</span><div class="bar"><i style="width:${pct}%"></i></div></div>`:''}
+  ${h.map(x=>habRow(x,s)).join('')}
   ${h.length?'<p class="muted">You get one free skip per habit each week, so a busy day won\'t break your streak.</p>':'<p class="empty">Pick a few habits for 2027. Three is plenty to start: small and daily beats big and rare.</p>'}
   <details class="edit"${h.length?'':' open'}><summary>Edit habits</summary>
-   ${h.map(x=>`<div class="hl" ${habOf(x)}><i></i><span>${esc(x.name)}</span><span class="muted">best ${best(x.id)}</span><button class="x" data-a="delhab" data-h="${esc(x.id)}" aria-label="Remove ${esc(x.name)}">×</button></div>`).join('')}
+   ${h.length?'<p class="muted" style="margin:0 0 4px">Tap a habit to choose its days, set a daily goal like 8 glasses, or give it its own reminder.</p>':''}
+   ${h.map(x=>`<div class="hl" ${habOf(x)}><i></i><button class="tt" data-a="hedit" data-h="${esc(x.id)}">${esc(x.name)}<small>${esc(schTxt(x))} · best ${best(x)}${weekly(x)?' weeks':''}</small></button><button class="x" data-a="delhab" data-h="${esc(x.id)}" aria-label="Remove ${esc(x.name)}">×</button></div>`).join('')}
    ${h.length<10?`<div class="chips">${PRESETS.filter(p=>!h.some(x=>x.name===p)).map(p=>`<button class="chip" data-a="preset" data-t="${esc(p)}">+ ${esc(p)}</button>`).join('')}</div>
    <form class="add" data-f="hab"><input id="habin" name="t" maxlength="60" placeholder="Your own habit" aria-label="New habit"><button>Add</button></form>`:'<p class="muted">10 habits is the limit. Fewer is easier to keep.</p>'}
   </details>
  </section>
  <section class="card od"><h3>Due soon</h3>${due.length?due.map(x=>todoRow(x,true)).join(''):'<p class="empty">Nothing due in the next 3 days.</p>'}<button class="ghost" data-a="tab" data-v="todo" style="margin-top:10px">All to-dos</button></section>
- <section class="card oa"><h3>Anytime today</h3>${any.length?taskList(s,any):'<p class="empty">Things to do today that don\'t need a time.</p>'}
+ <section class="card oa"><h3>Anytime today</h3>${any.length||ra.length?taskList(s,any)+repRows(s,ra):'<p class="empty">Things to do today that don\'t need a time.</p>'}
   <form class="add" data-f="task" data-d="${s}"><input id="taskin" name="t" maxlength="120" placeholder="Add a task" aria-label="New task"><input type="time" name="at" step="900" aria-label="Time (optional)" title="Time (optional)"><button>Add</button></form>
-  <p class="muted">Give it a time and it goes on your timeline.</p></section>
+  <p class="muted">Give it a time and it goes on your timeline. Tap any task to make it repeat.</p></section>
+ ${s<=T?`<section class="card om"><h3>${s===T?'How was today?':'How was this day?'}</h3><div class="moods" role="group" aria-label="Mood">${MOODS.map(([v,l,e,c])=>`<button class="mood" data-a="mood" data-v="${v}" data-d="${s}" aria-pressed="${mo===v}" style="--m:${c}"><span class="e" aria-hidden="true">${e}</span>${l}</button>`).join('')}</div><input class="ml" id="ml-${s}" data-ml="${s}" maxlength="140" value="${esc(ml)}" placeholder="One line about the day (optional)" aria-label="One line about the day"></section>`:''}
  </div></div>`;
 },
 week(){
@@ -209,7 +298,7 @@ week(){
  <div class="row sp"><div class="seg" role="group" aria-label="Layout"><button data-a="wm" data-m="grid" aria-pressed="${st.wm==='grid'}">Timetable</button><button data-a="wm" data-m="list" aria-pressed="${st.wm==='list'}">List</button></div><button class="pri" data-a="newitem">+ Add</button></div></div>
  ${st.wm==='grid'?grid(days):`<div class="week">${days.map(s=>{const d=pd(s),l=idx(s).sort((a,c)=>(a[0].at||'99')<(c[0].at||'99')?-1:1);return `<section class="card wd${s===T?' now':''}"><h3>${WD7[dow(s)]} <small>${MN[d.getMonth()].slice(0,3)} ${d.getDate()}</small></h3>
   ${h.length?`<div class="dots">${h.map(x=>`<i class="${isDone(x.id,s)?'on':''}" ${habOf(x)} title="${esc(x.name)}"></i>`).join('')}</div>`:''}
-  ${taskList(s,l)}
+  ${taskList(s,l)}${repRows(s,occ(s))}
   <form class="add" data-f="task" data-d="${s}"><input id="wt-${s}" name="t" maxlength="120" placeholder="Add" aria-label="New task for ${WD[d.getDay()]}"><button>+</button></form></section>`}).join('')}</div>`}
  <div class="cols under">
  <section class="card"><h3>Top 3 this week</h3><div class="top">${[0,1,2].map(i=>`<label>${i+1}<input id="top${i}" data-top="${i}" maxlength="80" value="${esc(top[i]||'')}" placeholder="${['The one thing that matters most','Something for a goal','Something just for you'][i]}"></label>`).join('')}</div></section>
@@ -218,37 +307,52 @@ week(){
   <label class="fld">What went well?<textarea id="rv-good" data-rv="good" rows="2">${esc(rv.good||'')}</textarea></label>
   <label class="fld" style="margin-top:8px">What drained me?<textarea id="rv-drain" data-rv="drain" rows="2">${esc(rv.drain||'')}</textarea></label>
   <button class="ghost" data-a="nextwk" style="margin-top:10px">Set next week's top 3 →</button></section>
+ ${focusCard(days)}
  </div>`;
 },
 month(){
  const [y,m]=st.ym,n=dim(y,m),h=habits(),key='m'+y+'-'+pad(m+1),md=docs[key]||{},T=today();
  const days=[...Array(n)].map((_,i)=>`${y}-${pad(m+1)}-${pad(i+1)}`);
- const upto=days.filter(s=>s<=T).length||n;
+ const upto=days.filter(s=>s<=T).length||n,ulist=days.slice(0,upto);
+ const pctM=(x,c)=>Math.min(100,Math.round(c/(weekly(x)?Math.max(1,Math.round(ulist.length/7*x.per)):Math.max(1,ulist.filter(s=>!offDay(x,s)).length))*100));
  const f=`${y}-${pad(m+1)}-01`,start=add(f,-dow(f)),cells=Math.ceil((dow(f)+n)/7)*7;
  let cal='';
  for(let i=0;i<cells;i++){const s=add(start,i),out=s.slice(0,7)!==f.slice(0,7),hol=holOn(s),th=[];
   for(const x of cds())if(x.date===s)th.push({t:x.t,cd:1,b:'var(--acc)'});
   for(const [x] of idx(s).sort((a,c)=>(a[0].at||'99')<(c[0].at||'99')?-1:1))th.push({t:(tm(x.at)!=null?fT(tm(x.at))+' ':'')+x.t,b:clsColor(x.cls),dn:x.done});
   for(const x of todos())if(x.due===s&&!x.done)th.push({t:'Due: '+x.t,b:clsColor(x.cls)});
-  cal+=`<button class="md${out?' out':''}${s===T?' td':''}${hol?' hol':''}" data-a="goday" data-d="${s}" aria-label="${fD(s)}${th.length?', '+th.length+' things':''}"><b>${pd(s).getDate()}</b>${th.slice(0,3).map(x=>`<span class="mp${x.cd?' cd':''}${x.dn?' dn':''}" style="--b:${x.b}">${esc(x.t)}</span>`).join('')}${th.length>3?`<span class="more">+${th.length-3} more</span>`:''}<span class="mdots">${th.slice(0,5).map(x=>`<i style="--b:${x.b}"></i>`).join('')}</span></button>`}
+  for(const r of occ(s))th.push({t:(tm(r.at)!=null?fT(tm(r.at))+' ':'')+'↻ '+r.t,b:clsColor(r.cls),dn:repDone(r,s)});
+  const mo=moodOf(s);
+  cal+=`<button class="md${out?' out':''}${s===T?' td':''}${hol?' hol':''}" data-a="goday" data-d="${s}" aria-label="${fD(s)}${th.length?', '+th.length+' things':''}"><b>${pd(s).getDate()}</b>${mo?`<span class="mmd" aria-hidden="true">${MOODS[mo-1][2]}</span>`:''}${th.slice(0,3).map(x=>`<span class="mp${x.cd?' cd':''}${x.dn?' dn':''}" style="--b:${x.b}">${esc(x.t)}</span>`).join('')}${th.length>3?`<span class="more">+${th.length-3} more</span>`:''}<span class="mdots">${th.slice(0,5).map(x=>`<i style="--b:${x.b}"></i>`).join('')}</span></button>`}
  return `<div class="row head"><div class="dn"><button class="nb" data-a="mprev" aria-label="Previous month">‹</button><div><h2>${MN[m]} ${y}</h2><p>${y===2026?'Warm-up month before 2027':'Tap a day to open it'}</p></div><button class="nb" data-a="mnext" aria-label="Next month">›</button></div></div>
  <div class="card"><div class="mcal">${WD7.map(x=>`<span class="wh">${x}</span>`).join('')}${cal}</div></div>
  <section class="sec"><h2>Habits this month</h2>
  ${h.length?`<div class="scroll card"><table class="grid"><thead><tr><th></th>${days.map(s=>{const g=pd(s).getDay();return `<th class="${g%6===0?'we':''}">${+s.slice(8)}<small>${WD[g][0]}</small></th>`}).join('')}<th>Done</th></tr></thead><tbody>
- ${h.map(x=>{const c=days.filter(s=>isDone(x.id,s)).length;return `<tr ${habOf(x)}><th title="${esc(x.name)}">${esc(x.name)}</th>${days.map(s=>{const on=isDone(x.id,s),sk=isSkip(x.id,s);return `<td><button class="cell${on?' on':''}${sk?' sk':''}${s===T?' td':''}" data-a="tog" data-h="${esc(x.id)}" data-d="${s}" aria-pressed="${on}" aria-label="${esc(x.name)}, ${MN[m]} ${+s.slice(8)}${sk?', skip day':''}"></button></td>`}).join('')}<td class="pct">${Math.round(c/upto*100)}%</td></tr>`}).join('')}
+ ${h.map(x=>{const c=days.filter(s=>isDone(x.id,s)).length;return `<tr ${habOf(x)}><th title="${esc(x.name)}">${esc(x.name)}</th>${days.map(s=>{const on=isDone(x.id,s),sk=isSkip(x.id,s);return `<td><button class="cell${on?' on':''}${sk?' sk':''}${s===T?' td':''}${!on&&offDay(x,s)?' off':''}" data-a="tog" data-h="${esc(x.id)}" data-d="${s}" aria-pressed="${on}" aria-label="${esc(x.name)}, ${MN[m]} ${+s.slice(8)}${sk?', skip day':''}"></button></td>`}).join('')}<td class="pct">${pctM(x,c)}%</td></tr>`}).join('')}
  </tbody></table></div>`:'<div class="card"><p class="empty">Add habits on the Today page and they appear here as a month grid.</p><button class="pri" data-a="tab" data-v="day">Add habits</button></div>'}</section>
  <div class="cols under">
- <section class="card"><h3>How it went</h3>${h.length?h.map(x=>{const c=days.filter(s=>isDone(x.id,s)).length,p=Math.round(c/upto*100);return `<div style="margin-bottom:10px" ${habOf(x)}><div class="row" style="justify-content:space-between"><span>${esc(x.name)}</span><b>${c} days</b></div><div class="bar"><i style="width:${p}%;background:var(--h)"></i></div></div>`}).join(''):'<p class="empty">No habits yet.</p>'}
- <p class="muted">Percent counts days so far this month. Striped squares are skip days.</p></section>
+ <section class="card"><h3>How it went</h3>${h.length?h.map(x=>{const c=days.filter(s=>isDone(x.id,s)).length,p=pctM(x,c);return `<div style="margin-bottom:10px" ${habOf(x)}><div class="row" style="justify-content:space-between"><span>${esc(x.name)}</span><b>${c} days</b></div><div class="bar"><i style="width:${p}%;background:var(--h)"></i></div></div>`}).join(''):'<p class="empty">No habits yet.</p>'}
+ <p class="muted">Percent compares what you did with what each habit had planned so far this month. Striped squares are skip days. Faded ones are rest days.</p></section>
  <section class="card"><h3>Month notes</h3><textarea id="mnotes" data-k="${key}" rows="6" placeholder="Wins, lessons, what to change next month">${esc(md.notes||'')}</textarea></section></div>`;
 },
 year(){
- const h=habits(),T=today(),g=goals(),cdd=new Set(cds().map(x=>x.date));let total=0,perfect=0;
- const rows=MN.map((nm,m)=>{const n=dim(2027,m);let cells='';for(let i=1;i<=31;i++){if(i>n){cells+='<i></i>';continue}const s=`2027-${pad(m+1)}-${pad(i)}`,c=h.filter(x=>isDone(x.id,s)).length;total+=c;if(h.length&&c===h.length)perfect++;const l=!c?0:c===h.length?4:Math.min(3,Math.ceil(c/h.length*3));cells+=`<button class="q l${l}${s===T?' t':''}${cdd.has(s)?' cd':''}" data-a="goday" data-d="${s}" aria-label="${nm} ${i}: ${c} of ${h.length} habits"></button>`}return `<div class="yr"><span>${nm.slice(0,3)}</span><div class="sq">${cells}</div></div>`}).join('');
- const bs=h.reduce((a,x)=>Math.max(a,best(x.id)),0),cur=h.reduce((a,x)=>Math.max(a,streak(x.id)),0);
- return `<div class="head"><h2>Your 2027 in squares</h2><p>Each square is a day. It gets darker as you do more habits, and turns orange on days you do them all. Outlined squares are countdown dates. Tap one to open that day.</p></div>
- <div class="card year">${rows}</div>
- <div class="stats">${[[total,'habit check-ins'],[perfect,'perfect days'],[cur,'current best streak'],[bs,'longest streak']].map(([n,l])=>`<div class="stat card"><b>${n}</b><span>${l}</span></div>`).join('')}</div>
+ const h=habits(),T=today(),g=goals(),cdd=new Set(cds().map(x=>x.date)),mm=st.ymode==='m',moods=[];let total=0,perfect=0,fmin=0;
+ for(const k of Object.keys(docs))if(/^m\d{4}-\d{2}$/.test(k))for(const e of docs[k]?.f||[])fmin+=+e?.m||0;
+ const rows=MN.map((nm,m)=>{const n=dim(2027,m);let cells='';for(let i=1;i<=31;i++){if(i>n){cells+='<i></i>';continue}
+  const s=`2027-${pad(m+1)}-${pad(i)}`,ns=h.filter(x=>need(x,s)),c=ns.filter(x=>isDone(x.id,s)).length,all=ns.length>0&&c===ns.length,mo=moodOf(s),ex=`${s===T?' t':''}${cdd.has(s)?' cd':''}`;
+  total+=h.filter(x=>isDone(x.id,s)).length;if(all)perfect++;if(mo)moods.push([mo,all]);
+  if(mm){const M=MOODS[mo-1];cells+=`<button class="q${mo?' mo':''}${ex}"${mo?` style="--m:${M[3]}"`:''} data-a="goday" data-d="${s}" aria-label="${nm} ${i}: ${mo?M[1]:'no mood logged'}"></button>`}
+  else{const l=!c?0:all?4:Math.min(3,Math.ceil(c/ns.length*3));cells+=`<button class="q l${l}${ex}" data-a="goday" data-d="${s}" aria-label="${nm} ${i}: ${c} of ${ns.length} habits"></button>`}}
+  return `<div class="yr"><span>${nm.slice(0,3)}</span><div class="sq">${cells}</div></div>`}).join('');
+ const dh=h.filter(x=>!weekly(x)),bs=dh.reduce((a,x)=>Math.max(a,best(x)),0),cur=dh.reduce((a,x)=>Math.max(a,streak(x)),0);
+ const fTot=fmin<60?fmin+' min':(fmin/60).toFixed(fmin<600?1:0).replace(/\.0$/,'')+' hrs';
+ const avgM=l=>l.length?l.reduce((a,x)=>a+x[0],0)/l.length:0,am=avgM(moods),ah=moods.filter(x=>x[1]),ao=moods.filter(x=>!x[1]);
+ const stats=mm?[[moods.length,'days logged'],[moods.length?am.toFixed(1):'–','average mood out of 5'],[moods.filter(x=>x[0]===5).length,'great days'],[moods.length?MOODS[Math.round(am)-1][2]:'–','your usual mood']]:[[total,'habit check-ins'],[perfect,'perfect days'],[cur,'current best streak'],[bs,'longest streak'],[fTot,'of focus logged']];
+ const insight=mm&&ah.length>=3&&ao.length>=3?`<p class="card ins">On days you finished all your habits, your mood averaged <b>${avgM(ah).toFixed(1)}</b>, compared with <b>${avgM(ao).toFixed(1)}</b> on other days.</p>`:'';
+ return `<div class="row head"><div><h2>Your 2027 in squares</h2><p>${mm?'Each square is a day, coloured by your mood. Log it at the bottom of the Today page.':'Each square is a day. It gets darker as you do more of the habits planned for it, and turns orange when you do them all.'} Outlined squares are countdown dates. Tap one to open that day.</p></div><div class="seg sp" role="group" aria-label="Colour the squares by"><button data-a="ymode" data-m="h" aria-pressed="${!mm}">Habits</button><button data-a="ymode" data-m="m" aria-pressed="${mm}">Mood</button></div></div>
+ <div class="card year">${rows}${mm?`<div class="legend">${MOODS.map(([v,l,e,c])=>`<span style="--m:${c}"><i></i>${e} ${l}</span>`).join('')}</div>`:''}</div>
+ ${insight}
+ <div class="stats">${stats.map(([n,l])=>`<div class="stat card"><b>${n}</b><span>${l}</span></div>`).join('')}</div>
  <section class="sec"><h2>3 big goals for 2027</h2><p class="muted">Three goals you can actually remember beat ten you forget by February. Break each into steps and tick them off.</p>
  <div class="goals">${g.map((x,i)=>{const sd=x.steps.filter(s=>s.done).length,p=x.steps.length?Math.round(sd/x.steps.length*100):0;return `<section class="card goal"><span class="gn">Goal ${i+1}</span><input class="gt" id="g-${esc(x.id)}" data-goal="${esc(x.id)}" maxlength="80" value="${esc(x.t)}" aria-label="Goal ${i+1}">
   <div class="meter" style="margin-top:10px"><span>${sd} of ${x.steps.length} steps</span><div class="bar"><i style="width:${p}%"></i></div></div>
@@ -268,13 +372,13 @@ todo(){
  <section class="sec"><h2>To-dos</h2>
  <div class="card"><form class="add" data-f="todo" style="margin:0"><input id="tdin" name="t" maxlength="120" placeholder="e.g. Finish history essay" aria-label="New to-do"><input type="date" name="due" min="${MIN}" max="${MAX}" aria-label="Due date (optional)"><select name="cls" aria-label="Subject">${clsOpts('')}</select><button>Add</button></form>
  ${open.length?'':'<p class="empty" style="margin-top:14px">All clear. Add homework, assignments or errands above. Leave the date empty for things with no deadline.</p>'}
- ${G.map(([n,fn])=>{const l=open.filter(fn);return l.length?`<div class="grp"><h3>${n} <small>${l.length}</small></h3>${l.map(x=>todoRow(x)).join('')}</div>`:''}).join('')}
+ ${G.map(([n,fn])=>{const l=open.filter(fn);return l.length?`<div class="grp"><h3>${n} <small>${l.length}</small>${n==='Overdue'?'<button class="ghost sm" data-a="tmove">Move all to today</button>':''}</h3>${l.map(x=>todoRow(x)).join('')}</div>`:''}).join('')}
  ${dn.length?`<details class="grp" style="margin-top:14px"><summary>Done (${dn.length})</summary>${dn.slice(-30).reverse().map(x=>todoRow(x)).join('')}<button class="ghost" data-a="tclear" style="margin-top:10px">Clear done</button></details>`:''}</div></section>`;
 },
 timetable(){
  const t=TT(),cl=classes(),ls=lastSlot,dayOpts=sel=>WD7.map((d,i)=>`<option value="${i}"${i===sel?' selected':''}>${['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][i]}</option>`).join('');
  const slots=(t.slots||[]).filter(s=>clsOf(s.cls)).sort((a,b)=>(tm(a.start)||0)-(tm(b.start)||0));
- return `<div class="head"><h2>Timetable</h2><p>Set up your classes once. They repeat every week on your Today and Week pages.</p></div>
+ return `<div class="row head"><div><h2>Timetable</h2><p>Set up your classes once. They repeat every week on your Today and Week pages.</p></div>${clsTabs('timetable')}</div>
  <div class="cols">
  <section class="card"><h3>Classes</h3>
   ${cl.map(c=>`<div class="crow"><button class="cdot" data-a="ccol" data-id="${esc(c.id)}" style="--b:${col(c.color)}" aria-label="Change colour for ${esc(c.name)}"></button><input class="cn" id="cn-${esc(c.id)}" data-cname="${esc(c.id)}" maxlength="40" value="${esc(c.name)}" aria-label="Class name"><input class="cr" id="cr-${esc(c.id)}" data-croom="${esc(c.id)}" maxlength="20" value="${esc(c.room||'')}" placeholder="Room" aria-label="Room"><button class="x" data-a="cdelc" data-id="${esc(c.id)}" aria-label="Delete ${esc(c.name)}">×</button></div>`).join('')}
@@ -291,13 +395,40 @@ timetable(){
   <form class="add" data-f="hol"><input id="holin" name="t" maxlength="40" placeholder="e.g. Term break" aria-label="Holiday name"><input type="date" name="from" min="${MIN}" max="${MAX}" aria-label="First day" required><input type="date" name="to" min="${MIN}" max="${MAX}" aria-label="Last day"><button>Add</button></form><p class="muted">No classes show on holiday days.</p></section>
  <section class="card"><h3>Day hours</h3><div class="set"><label>Day starts<select id="hs" data-set="hs">${[4,5,6,7,8,9,10,11,12].map(v=>`<option value="${v}"${v===HS()?' selected':''}>${fT(v*60)}</option>`).join('')}</select></label><label>Day ends<select id="he" data-set="he">${[14,15,16,17,18,19,20,21,22,23,24].map(v=>`<option value="${v}"${v===HE()?' selected':''}>${v===24?'Midnight':fT(v*60)}</option>`).join('')}</select></label></div><p class="muted">Sets the hours shown on your timelines.</p></section>
  </div>`;
+},
+grades(){
+ const T=today(),cl=classes(),G=docs.grades||{},L=(G.list||[]).filter(g=>+g.of>0&&+g.sc>=0),tg=G.tg||{};
+ const pc=g=>+g.sc/+g.of*100,avg=l=>{let s=0,w=0;for(const g of l){const k=+g.w||1;s+=pc(g)*k;w+=k}return w?s/w:null},r1=n=>Math.round(n);
+ const groups=cl.map(c=>({c,l:L.filter(g=>g.cls===c.id)})),orph=L.filter(g=>!clsOf(g.cls));if(orph.length)groups.push({c:{id:'',name:'Other',color:'#6b6f86'},l:orph});
+ const wr=groups.filter(x=>x.l.length),ov=wr.length?wr.reduce((a,x)=>a+avg(x.l),0)/wr.length:null,top=wr.slice().sort((a,b)=>avg(b.l)-avg(a.l))[0];
+ const head=`<div class="row head"><div><h2>Grades</h2><p>Log your marks and see how each subject is going.</p></div>${clsTabs('grades')}</div>`;
+ if(!cl.length&&!L.length)return head+`<div class="card"><p class="empty">Add your classes on the Timetable page first, then log results for each one here.</p><button class="pri" data-a="tab" data-v="timetable">Add classes</button></div>`;
+ const sel=lastGradeCls&&clsOf(lastGradeCls)?lastGradeCls:cl[0]?.id;
+ return head+`<div class="stats">${[[ov==null?'–':r1(ov)+'%','overall average'],[L.length,L.length===1?'result logged':'results logged'],[top?esc(top.c.name):'–','strongest subject']].map(([n,l])=>`<div class="stat card"><b>${n}</b><span>${l}</span></div>`).join('')}</div>
+ <div class="gg">
+ <section class="card"><h3>Add a result</h3>${cl.length?`<form class="gform" data-f="grade">
+  <label class="fld">Subject<select name="cls">${cl.map(c=>`<option value="${esc(c.id)}"${c.id===sel?' selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
+  <label class="fld">What was it<input id="grin" name="t" maxlength="60" placeholder="e.g. Chapter 3 test"></label>
+  <div class="two"><label class="fld">Score<input type="number" name="sc" required min="0" step="any" inputmode="decimal" placeholder="e.g. 42"></label><label class="fld">Out of<input type="number" name="of" required min="0.01" step="any" inputmode="decimal" value="100"></label></div>
+  <div class="two"><label class="fld">Counts as${wSel(1)}</label><label class="fld">Date<input type="date" name="d" min="${MIN}" max="${MAX}" value="${clamp(T)}"></label></div>
+  <button class="pri">Add result</button></form>`:'<p class="empty">Add a class on the Timetable page to log results for it.</p>'}</section>
+ ${groups.map(({c,l})=>{const a=avg(l),t=c.id?+tg[c.id]||0:0,so=l.slice().sort((x,y)=>(x.d||'')<(y.d||'')?-1:(x.d||'')>(y.d||'')?1:0);let nd='';
+  if(t&&l.length){let S=0,W=0;for(const g of l){const k=+g.w||1;S+=pc(g)*k;W+=k}const n=t*(W+1)-S;nd=n<=0?`You're at or above your ${t}% target. Keep it up.`:n>100?`You'd need over 100% on one task to reach ${t}%, so aim to lift it over the next few.`:`To reach ${t}%, aim for about ${Math.ceil(n)}% on your next task.`}
+  return `<section class="card gc" style="--b:${col(c.color)}"><div class="gh"><h3>${esc(c.name)}</h3><span class="gbig">${a==null?'–':r1(a)+'%'}</span></div>
+  ${so.length>1?`<div class="gbars" aria-hidden="true">${so.slice(-14).map(g=>`<i style="height:${Math.max(4,Math.min(100,pc(g)))}%"></i>`).join('')}</div>`:''}
+  ${c.id?`<label class="gtg">Target<input type="number" min="1" max="100" data-tg="${esc(c.id)}" value="${t||''}" placeholder="–" inputmode="numeric" aria-label="Target percentage for ${esc(c.name)}">%</label>`:''}
+  ${nd?`<p class="gneed">${nd}</p>`:''}
+  ${so.length?so.slice().reverse().map(g=>`<button class="gr" data-a="gedit" data-id="${esc(g.id)}"><span>${esc(g.t||'Result')}<small>${g.d?fD(g.d):''}${(+g.w||1)!==1?` · ${(WTS.find(w=>w[0]===+g.w)||[0,''])[1].toLowerCase()}`:''}</small></span><b>${fmtN(g.sc)}/${fmtN(g.of)}</b><em>${r1(pc(g))}%</em></button>`).join(''):'<p class="empty">No results yet.</p>'}
+  </section>`}).join('')}
+ </div>`;
 }};
 
 function render(){
  lcache=new Map();scache=new Map();
  const cov=docs.settings?.cover||'gingham';document.documentElement.dataset.cover=cov;const tc=$('meta[name=theme-color]');if(tc)tc.content=getComputedStyle(document.documentElement).getPropertyValue('--c1').trim()||'#2f55d4';
  document.querySelectorAll('.covers .sw').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===cov));
- document.querySelectorAll('nav button').forEach(b=>b.dataset.v===st.view?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+ const nv=st.view==='grades'?'timetable':st.view;
+ document.querySelectorAll('nav button').forEach(b=>b.dataset.v===nv?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
  const dl=daysTo('2027-01-01');$('#sub').textContent=dl>0?`${dl} day${dl===1?'':'s'} until 2027`:'Plan the day, keep the habits';
  if(mode==='loading'){$('#main').innerHTML=`<div class="load"><h2>Opening your planner…</h2>${slow?'<p>Still connecting. Your saved planner can\'t be reached yet.</p>':''}</div>`;return}
  const c0=$('#cal'),keep=c0?{t:c0.scrollTop,l:c0.scrollLeft}:null;
@@ -310,6 +441,8 @@ function render(){
  }
  lastKey=key;
  renderFoot();
+ badge();
+ if(ready&&!fRest){fRest=true;setTimeout(fRestore,0)}
  if(refocus){const el=document.getElementById(refocus);refocus=null;el?.focus()}
 }
 function safeRender(){const a=document.activeElement;if(drag||(a&&a.matches('input,textarea,select')&&$('#main').contains(a))||dlg.open){pending=true;return}render()}
@@ -322,28 +455,49 @@ function go(v){
 }
 
 /* dialog */
-const dlg=$('#dlg'),dform=$('#dform');let dsub=null,ddel=null;
-function openDlg(html,onSave,onDel,saveL='Save'){
- dform.innerHTML=html+`<div class="acts">${onDel?'<button type="button" class="danger" data-x="del">Delete</button>':''}<button type="button" class="ghost" data-x="close">Cancel</button><button class="pri">${saveL}</button></div>`;
- dsub=onSave;ddel=onDel;dlg.showModal();dform.querySelector('input:not([type=checkbox]),select')?.focus();
+const dlg=$('#dlg'),dform=$('#dform');let dsub=null,ddel=null,dext=null;
+function openDlg(html,onSave,onDel,saveL='Save',extra=null,delL='Delete'){
+ dform.innerHTML=html+`<div class="acts">${onDel?`<button type="button" class="danger" data-x="del">${delL}</button>`:''}<button type="button" class="ghost" data-x="close">Cancel</button><button class="pri">${saveL}</button></div>`;
+ dsub=onSave;ddel=onDel;dext=extra;syncWhen();dlg.showModal();dform.querySelector('input:not([type=checkbox]),select')?.focus();
 }
+function syncWhen(){dform.querySelectorAll('[data-when]').forEach(el=>{const[n,v]=el.dataset.when.split('=');el.hidden=!v.split('|').includes(dform.elements[n]?.value??'')})}
+dform.addEventListener('change',syncWhen);
 dform.addEventListener('submit',e=>{e.preventDefault();const f=Object.fromEntries(new FormData(dform));if(!dsub||dsub(f)!==false)dlg.close()});
-dform.addEventListener('click',e=>{const x=e.target.closest('[data-x]')?.dataset.x;if(x==='close')dlg.close();else if(x==='del'){dlg.close();ddel?.()}else if(x==='tt'){dlg.close();go('timetable')}else if(x==='exp'||x==='imp'||x==='out'){dlg.close();ACT[x]()}});
+dform.addEventListener('click',e=>{const x=e.target.closest('[data-x]')?.dataset.x;if(x&&dext?.[x]){const f=dext[x];dlg.close();f();return}if(x==='close')dlg.close();else if(x==='del'){dlg.close();ddel?.()}else if(x==='tt'){dlg.close();go('timetable')}else if(x==='exp'||x==='imp'||x==='out'){dlg.close();ACT[x]()}});
 dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close()});
 dlg.addEventListener('close',()=>{if(pending){pending=false;render()}});
-function itemDlg(s,i,pre={}){
+function itemDlg(s,i,pre={},rId=null){
+ const r=rId?reps().find(z=>z.id===rId):null;if(rId&&!r)return;
  const x=i!=null?tasks(s)[i]:null;if(i!=null&&!x)return;
- const v=x||{t:'',at:pre.at||'',dur:60,cls:''},dur=+v.dur||60;
- openDlg(`<h3>${x?'Edit':'Add to your day'}</h3>
+ const v=r||x||{t:'',at:pre.at||'',dur:60,cls:''},dur=+v.dur||60,rk=rpKey(r),wds=r?(Array.isArray(r.days)&&r.days.length?r.days:[dow(r.from)]):[dow(s)];
+ openDlg(`<h3>${r?'Edit repeating plan':x?'Edit':'Add to your day'}</h3>
  <label class="fld">What<input name="t" required maxlength="120" value="${esc(v.t)}" placeholder="e.g. Gym, Study maths, Dentist"></label>
- <div class="two"><label class="fld">Day<input type="date" name="d" required min="${MIN}" max="${MAX}" value="${s}"></label><label class="fld">Start time<input type="time" name="at" step="900" value="${esc(tm(v.at)!=null?v.at:'')}"></label></div>
+ <div class="two"><label class="fld">${r?'Starts':'Day'}<input type="date" name="d" required min="${MIN}" max="${MAX}" value="${r?r.from:s}"></label><label class="fld">Start time<input type="time" name="at" step="900" value="${esc(tm(v.at)!=null?v.at:'')}"></label></div>
  <div class="two"><label class="fld">How long<select name="dur">${(DURS.includes(dur)?DURS:[...DURS,dur].sort((a,b)=>a-b)).map(m=>`<option value="${m}"${m===dur?' selected':''}>${durL(m)}</option>`).join('')}</select></label><label class="fld">Subject<select name="cls">${clsOpts(v.cls)}</select></label></div>
+ <label class="fld">Repeat<select name="rp">${RP.map(([k,l])=>`<option value="${k}"${k===rk?' selected':''}>${l}</option>`).join('')}</select></label>
+ <div class="wdays" data-when="rp=w|2w" role="group" aria-label="Repeat on these days">${wdChecks(wds)}</div>
+ <label class="fld" data-when="rp=d|wd|w|2w|m">Stop repeating after (optional)<input type="date" name="until" min="${MIN}" max="${MAX}" value="${esc(r?.until||'')}"></label>
  <p class="muted" style="margin:0">Leave the time empty to keep it as an anytime task.</p>
- ${x?`<label class="chk"><input type="checkbox" name="done"${x.done?' checked':''}> Done</label>`:''}`,
- f=>{const t=(f.t||'').trim();if(!t)return false;const nd=isDate(f.d)?clamp(f.d):s,item={t,done:x?!!f.done:false};
-  if(tm(f.at)!=null){item.at=f.at;item.dur=+f.dur||60}if(f.cls)item.cls=f.cls;
-  if(x)moveItem(s,i,nd,item);else addItem(nd,item)},
- x?()=>withUndo(wk(s),'Deleted',d=>{d.days?.[s]?.splice(i,1)},{days:{}}):null);
+ ${x?`<label class="chk"><input type="checkbox" name="done"${x.done?' checked':''}> Done</label>`:''}
+ ${r?`<label class="chk"><input type="checkbox" name="done"${repDone(r,s)?' checked':''}> Done on ${fD(s)}</label><button type="button" class="ghost" data-x="rskip1">Skip just ${fD(s)}</button><p class="muted" style="margin:0">Changes here apply to every repeat. To change just one day, drag it on the timeline.</p>`:''}`,
+ f=>{
+  const t=(f.t||'').trim();if(!t)return false;const nd=isDate(f.d)?clamp(f.d):s,rp=f.rp||'',base={t};
+  if(tm(f.at)!=null){base.at=f.at;base.dur=+f.dur||60}if(f.cls)base.cls=f.cls;
+  if(rp){
+   const spec=repSpec(rp,f,nd),until=isDate(f.until)&&f.until>=nd?f.until:'';
+   if(r){mutate('rep',{list:[]},d=>{const y=d.list.find(z=>z.id===r.id);if(!y)return;for(const k of ['t','at','dur','cls','f','days','n'])delete y[k];Object.assign(y,base,spec,{from:nd,until});y.dn||(y.dn={});if(f.done)y.dn[s]=1;else delete y.dn[s]});return}
+   const nr={id:uid(),...base,...spec,from:nd,until,sk:{},dn:{}};
+   if(x)mutate(wk(s),{days:{}},d=>{d.days?.[s]?.splice(i,1)},false);
+   mutate('rep',{list:[]},d=>{d.list.push(nr)});toast('Repeats '+repTxt(nr));return;
+  }
+  const item={...base,done:!!f.done};
+  if(r){mutate('rep',{list:[]},d=>{const y=d.list.find(z=>z.id===r.id);if(!y)return;if(s<=y.from)d.list=d.list.filter(z=>z.id!==r.id);else y.until=add(s,-1)},false);addItem(s,item);toast(`Stopped repeating. Kept it on ${fD(s)}.`);return}
+  if(x)moveItem(s,i,nd,item);else addItem(nd,item);
+ },
+ x?()=>withUndo(wk(s),'Deleted',d=>{d.days?.[s]?.splice(i,1)},{days:{}}):r?()=>withUndo('rep','Repeating plan deleted',d=>{d.list=d.list.filter(z=>z.id!==r.id)},{list:[]}):null,
+ 'Save',
+ r?{rskip1:()=>withUndo('rep',`Skipped ${fD(s)}. It still repeats.`,d=>{const y=d.list.find(z=>z.id===r.id);if(y){y.sk||(y.sk={});y.sk[s]=1}},{list:[]})}:null,
+ r?'Delete all repeats':'Delete');
 }
 function clsDlg(cid,s){
  const c=clsOf(cid);if(!c)return;
@@ -357,9 +511,41 @@ function clsDlg(cid,s){
 function todoDlg(id){
  const x=todos().find(y=>y.id===id);if(!x)return;
  openDlg(`<h3>Edit to-do</h3><label class="fld">What<input name="t" required maxlength="120" value="${esc(x.t)}"></label>
- <div class="two"><label class="fld">Due<input type="date" name="due" min="${MIN}" max="${MAX}" value="${esc(x.due||'')}"></label><label class="fld">Subject<select name="cls">${clsOpts(x.cls)}</select></label></div>`,
- f=>{const t=(f.t||'').trim();if(!t)return false;mutate('todo',{list:[]},d=>{const y=d.list.find(z=>z.id===id);if(y){y.t=t;y.due=isDate(f.due)?f.due:'';y.cls=f.cls||''}})},
+ <div class="two"><label class="fld">Due<input type="date" name="due" min="${MIN}" max="${MAX}" value="${esc(x.due||'')}"></label><label class="fld">Subject<select name="cls">${clsOpts(x.cls)}</select></label></div>
+ <label class="fld">Repeat<select name="rp">${[['','Doesn\'t repeat'],['d','Every day'],['w','Every week'],['2w','Every 2 weeks'],['m','Every month']].map(([k,l])=>`<option value="${k}"${k===(x.rp||'')?' selected':''}>${l}</option>`).join('')}</select></label>
+ <p class="muted" style="margin:0">When you tick off a repeating to-do, the next one is added with a new due date. It needs a due date to repeat.</p>`,
+ f=>{const t=(f.t||'').trim();if(!t)return false;mutate('todo',{list:[]},d=>{const y=d.list.find(z=>z.id===id);if(y){y.t=t;y.due=isDate(f.due)?f.due:'';y.cls=f.cls||'';if(TRP[f.rp])y.rp=f.rp;else delete y.rp}})},
  ()=>withUndo('todo','To-do deleted',d=>{d.list=d.list.filter(z=>z.id!==id)},{list:[]}));
+}
+function habitDlg(id){
+ const x=habits().find(y=>y.id===id);if(!x)return;const sch=weekly(x)?'wk':hDays(x)?'days':'d',g=goalOf(x);
+ openDlg(`<h3>Edit habit</h3>
+ <label class="fld">Habit<input name="t" required maxlength="60" value="${esc(x.name)}"></label>
+ <label class="fld">How often<select name="sch">${[['d','Every day'],['days','On certain days'],['wk','A number of times a week']].map(([k,l])=>`<option value="${k}"${k===sch?' selected':''}>${l}</option>`).join('')}</select></label>
+ <div class="wdays" data-when="sch=days" role="group" aria-label="Days">${wdChecks(hDays(x)||[0,1,2,3,4])}</div>
+ <label class="fld" data-when="sch=wk">Times a week<select name="per">${[1,2,3,4,5,6].map(n=>`<option value="${n}"${n===(+x.per||3)?' selected':''}>${n} time${n>1?'s':''} a week</option>`).join('')}</select></label>
+ <div class="two"><label class="fld">Daily goal<input type="number" name="goal" min="1" max="99" step="1" inputmode="numeric" value="${g}"></label><label class="fld">Counting<input name="unit" maxlength="20" value="${esc(x.unit||'')}" placeholder="e.g. glasses, pages"></label></div>
+ <p class="muted" style="margin:0">Keep the goal at 1 for a simple tick. Set it higher to tap once per glass, page or set.</p>
+ <label class="fld">Reminder<input type="time" name="rem" step="300" value="${esc(tm(x.rem)!=null?x.rem:'')}"></label>
+ <p class="muted" style="margin:0">Leave empty for no reminder. It's only sent on days the habit is planned and still not done. Reminders need to be on in Settings.</p>`,
+ f=>{const t=(f.t||'').trim();if(!t)return false;const days=[0,1,2,3,4,5,6].filter(k=>f['wd'+k]);
+  mutate('habits',{list:[]},d=>{const y=d.list.find(z=>z.id===id);if(!y)return;y.name=t;for(const k of ['sch','days','per','goal','unit','rem'])delete y[k];
+   if(f.sch==='days'&&days.length&&days.length<7){y.sch='days';y.days=days}else if(f.sch==='wk'){y.sch='wk';y.per=Math.max(1,Math.min(6,+f.per||3))}
+   const gg=Math.max(1,Math.min(99,Math.round(+f.goal||1)));if(gg>1){y.goal=gg;const u=(f.unit||'').trim();if(u)y.unit=u}
+   if(tm(f.rem)!=null)y.rem=f.rem})},
+ ()=>withUndo('habits','Habit removed',d=>{d.list=d.list.filter(z=>z.id!==id)},{list:[]}),'Save',null,'Remove habit');
+}
+const WTS=[[1,'Normal'],[0.5,'Half weight'],[2,'Double weight'],[3,'Triple weight (big exam)']];
+const wSel=v=>`<select name="w">${WTS.map(([k,l])=>`<option value="${k}"${k===(+v||1)?' selected':''}>${l}</option>`).join('')}</select>`;
+function gradeDlg(id){
+ const g=(docs.grades?.list||[]).find(z=>z.id===id);if(!g)return;
+ openDlg(`<h3>Edit result</h3>
+ <label class="fld">Subject<select name="cls">${classes().map(c=>`<option value="${esc(c.id)}"${c.id===g.cls?' selected':''}>${esc(c.name)}</option>`).join('')}${clsOf(g.cls)?'':'<option value="" selected>Other</option>'}</select></label>
+ <label class="fld">What was it<input name="t" maxlength="60" value="${esc(g.t||'')}"></label>
+ <div class="two"><label class="fld">Score<input type="number" name="sc" required min="0" step="any" inputmode="decimal" value="${esc(g.sc)}"></label><label class="fld">Out of<input type="number" name="of" required min="0.01" step="any" inputmode="decimal" value="${esc(g.of)}"></label></div>
+ <div class="two"><label class="fld">Counts as${wSel(g.w)}</label><label class="fld">Date<input type="date" name="d" min="${MIN}" max="${MAX}" value="${esc(g.d||'')}"></label></div>`,
+ f=>{const sc=parseFloat(f.sc),of=parseFloat(f.of);if(!(sc>=0)||!(of>0))return false;mutate('grades',{list:[]},d=>{const y=d.list.find(z=>z.id===id);if(y)Object.assign(y,{cls:f.cls||'',t:(f.t||'').trim()||'Result',sc,of,w:+f.w||1,d:isDate(f.d)?f.d:(y.d||'')})})},
+ ()=>withUndo('grades','Result deleted',d=>{d.list=d.list.filter(z=>z.id!==id)},{list:[]}));
 }
 
 /* actions */
@@ -390,7 +576,7 @@ const ACT={
  gs:b=>mutate('goals',{list:[]},d=>{const s=d.list.find(x=>x.id===b.dataset.g)?.steps[+b.dataset.i];if(s)s.done=!s.done}),
  gsdel:b=>withUndo('goals','Step removed',d=>{d.list.find(x=>x.id===b.dataset.g)?.steps.splice(+b.dataset.i,1)},{list:[]}),
  delgoal:b=>withUndo('goals','Goal removed',d=>{d.list=d.list.filter(x=>x.id!==b.dataset.g)},{list:[]}),
- tdone:b=>mutate('todo',{list:[]},d=>{const x=findTodo(d,b.dataset.id);if(x)x.done=!x.done}),
+ tdone:b=>{let nx='';mutate('todo',{list:[]},d=>{const x=findTodo(d,b.dataset.id);if(!x)return;x.done=!x.done;if(x.done&&TRP[x.rp]&&isDate(x.due)&&!x.nx){const n=nextDue(x.due,x.rp);if(n&&n<=MAX){x.nx=1;nx=n;d.list.push({id:uid(),t:x.t,due:n,cls:x.cls||'',done:false,steps:(x.steps||[]).map(s=>({t:s.t,done:false})),rp:x.rp})}}});if(nx)toast(`Next one added for ${fD(nx)}`)},
  tedit:b=>todoDlg(b.dataset.id),
  tdel2:b=>withUndo('todo','To-do deleted',d=>{d.list=d.list.filter(z=>z.id!==b.dataset.id)},{list:[]}),
  tstep:b=>mutate('todo',{list:[]},d=>{const s=findTodo(d,b.dataset.id)?.steps?.[+b.dataset.j];if(s)s.done=!s.done}),
@@ -407,11 +593,30 @@ const ACT={
  abset:b=>mutate('tt',{},d=>{d.anchor=monday(today());d.first=b.dataset.l}),
  push:()=>{const T=today(),n=nowMin();withUndo(wk(T),'Pushed the rest of today back 15 min',d=>{for(const x of d.days?.[T]||[]){const a=tm(x.at);if(!x.done&&a!=null&&a>=n)x.at=hm(Math.min(a+15,23*60+45))}},{days:{}})},
  focus:()=>{
-  if(focus){clearInterval(focus.iv);focus=null;renderNow();return}
-  let ac=null;try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}
-  focus={end:Date.now()+25*60e3,ac,iv:setInterval(()=>{if(!focus)return;if(Date.now()>=focus.end){const a=focus.ac;clearInterval(focus.iv);focus=null;try{const o=a.createOscillator(),g=a.createGain();o.frequency.value=880;g.gain.value=.08;o.connect(g).connect(a.destination);o.start();o.stop(a.currentTime+.7)}catch(e){}toast('Focus session done. Take a 5 minute break.');renderNow()}else{const f=document.getElementById('ft');if(f)f.textContent=ftxt()}},1000)};
-  renderNow();
+  if(focus){fEnd(false);return}
+  const p=fPref();
+  openDlg(`<h3>Focus timer</h3>
+  <div class="two"><label class="fld">Focus for<select name="len">${[10,15,20,25,30,45,50,60,90].map(m=>`<option value="${m}"${m===p.len?' selected':''}>${m} min</option>`).join('')}</select></label><label class="fld">Then a break of<select name="brk">${[0,5,10,15,20].map(m=>`<option value="${m}"${m===p.brk?' selected':''}>${m?m+' min':'No break'}</option>`).join('')}</select></label></div>
+  <label class="fld">Working on<select name="cls">${clsOpts(p.cls)}</select></label>
+  <p class="muted" style="margin:0">Your focus time is saved and shows on the Week page by subject. If your phone locks, the time still counts and is logged when you come back.</p>`,
+  f=>{const o={len:+f.len||25,brk:+f.brk||0,cls:f.cls||''};lsSet('p27fpref',JSON.stringify(o));fStart({...o,mode:'f'})},null,'Start');
  },
+ fbrk:()=>{if(fDone?.brk)fStart({len:fDone.brk,brk:0,cls:'',mode:'brk',nx:{len:fDone.len,brk:fDone.brk,cls:fDone.cls}})},
+ fagain:()=>{if(fDone)fStart({len:fDone.len,brk:fDone.brk,cls:fDone.cls,mode:'f'})},
+ fdone:()=>{fDone=null;renderNow()},
+ redit:b=>itemDlg(b.dataset.d,null,{},b.dataset.r),
+ rdn:b=>mutate('rep',{list:[]},d=>{const r=d.list.find(x=>x.id===b.dataset.r);if(!r)return;r.dn||(r.dn={});const s=b.dataset.d;if(r.dn[s])delete r.dn[s];else r.dn[s]=1}),
+ rskip:b=>withUndo('rep',`Skipped on ${fD(b.dataset.d)}. It still repeats.`,d=>{const r=d.list.find(x=>x.id===b.dataset.r);if(r){r.sk||(r.sk={});r.sk[b.dataset.d]=1}},{list:[]}),
+ hinc:b=>{const x=habits().find(y=>y.id===b.dataset.h);if(!x)return;const s=b.dataset.d,g=goalOf(x),n=cntOf(x,s);setCount(x,s,n>=g?0:n+1)},
+ hdec:b=>{const x=habits().find(y=>y.id===b.dataset.h);if(x)setCount(x,b.dataset.d,Math.max(0,cntOf(x,b.dataset.d)-1))},
+ hedit:b=>habitDlg(b.dataset.h),
+ mood:b=>{const s=b.dataset.d,v=+b.dataset.v;mutate(mk(s),{c:{}},d=>{d.md||(d.md={});const k=+s.slice(8);if(+d.md[k]===v)delete d.md[k];else d.md[k]=v})},
+ ymode:b=>{st.ymode=b.dataset.m;render()},
+ mvtom:b=>{const s=b.dataset.d,to=add(s,1);if(to<=MAX)carry(s,to,`Moved # to ${s===today()?'tomorrow':fD(to)}`)},
+ carryy:()=>{const T=today();lsSet('p27carry',T);carry(add(T,-1),T,'Moved # from yesterday to today')},
+ carryx:()=>{lsSet('p27carry',today());render()},
+ tmove:()=>{const T=today();withUndo('todo','Moved overdue to-dos to today',d=>{for(const x of d.list)if(!x.done&&x.due&&x.due<T)x.due=T},{list:[]})},
+ gedit:b=>gradeDlg(b.dataset.id),
 };
 function addClass(name,room){mutate('tt',{},d=>{d.classes||(d.classes=[]);const used=d.classes.map(c=>c.color);d.classes.push({id:uid(),name,room,color:CLS.find(c=>!used.includes(c))||CLS[d.classes.length%CLS.length]})})}
 
@@ -440,6 +645,8 @@ document.addEventListener('submit',e=>{
   const sl={id:uid(),cls:el.cls.value,day:+el.day.value,start:hm(a),end:hm(z),wk:el.wk?.value||''};
   lastSlot={cls:sl.cls,day:sl.day,start:hm(z),end:hm(Math.min(23*60+55,z+(z-a))),wk:sl.wk};refocus=null;
   mutate('tt',{},d=>{(d.slots||(d.slots=[])).push(sl)});toast(`Added ${clsOf(sl.cls)?.name||'class'} on ${WD7[sl.day]} at ${fT(a)}`)}
+ else if(k==='grade'){const sc=parseFloat(el.sc.value),of=parseFloat(el.of.value),c=el.cls.value;if(!clsOf(c)){toast('Pick a subject');return}if(!(sc>=0)||!(of>0)){toast('Enter the score and what it was out of');return}
+  lastGradeCls=c;mutate('grades',{list:[]},d=>{(d.list||(d.list=[])).push({id:uid(),cls:c,t:v||'Result',sc,of,w:+el.w.value||1,d:isDate(el.d.value)?el.d.value:today()})});toast(`Added ${Math.round(sc/of*100)}% for ${clsOf(c).name}`)}
  else if(k==='hol'){const fr=el.from.value;if(!isDate(fr)){toast('Pick the first day of the holiday');return}let to=el.to.value;if(!isDate(to)||to<fr)to=fr;mutate('tt',{},d=>{(d.hol||(d.hol=[])).push({id:uid(),name:v||'Holiday',from:fr,to});d.hol.sort((a,b)=>a.from<b.from?-1:1)})}
 });
 document.addEventListener('input',e=>{
@@ -450,20 +657,23 @@ document.addEventListener('input',e=>{
  else if(t.dataset.goal)mutate('goals',{list:[]},d=>{const g=d.list.find(x=>x.id===t.dataset.goal);if(g)g.t=t.value},false);
  else if(t.dataset.cname){if(t.value.trim())mutate('tt',{},d=>{const c=d.classes?.find(x=>x.id===t.dataset.cname);if(c)c.name=t.value.trim()},false)}
  else if(t.dataset.croom)mutate('tt',{},d=>{const c=d.classes?.find(x=>x.id===t.dataset.croom);if(c)c.room=t.value.trim()},false);
+ else if(t.dataset.ml){const s=t.dataset.ml;mutate(mk(s),{c:{}},d=>{d.ml||(d.ml={});const k=+s.slice(8);if(t.value.trim())d.ml[k]=t.value;else delete d.ml[k]},false)}
 });
-document.addEventListener('change',e=>{const t=e.target;if(t.dataset.set)mutate('settings',{},d=>{d[t.dataset.set]=+t.value})});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset.set)mutate('settings',{},d=>{d[t.dataset.set]=+t.value});
+ else if(t.dataset.tg!=null){const v=Math.round(+t.value);mutate('grades',{list:[]},d=>{d.tg||(d.tg={});if(t.value!==''&&v>=1&&v<=100)d.tg[t.dataset.tg]=v;else delete d.tg[t.dataset.tg]})}
+ else if(t.name==='cls'&&t.form?.dataset.f==='grade')lastGradeCls=t.value});
 addEventListener('hashchange',()=>{const v=location.hash.slice(1);if(V[v]&&v!==st.view)go(v)});
 
 /* drag to move and resize */
 function startDrag(){
- if(!drag||drag.active)return;const b=drag.b,x=tasks(drag.d)[drag.i];if(!x){drag=null;return}
+ if(!drag||drag.active)return;const b=drag.b,x=drag.r?reps().find(z=>z.id===drag.r):tasks(drag.d)[drag.i];if(!x){drag=null;return}
  drag.active=true;drag.s0=tm(x.at);drag.dur0=+x.dur||60;drag.col=b.parentElement;drag.cal=b.closest('.cal');
  try{b.setPointerCapture(drag.id)}catch(e){}
  b.classList.add('drag');if(drag.type==='touch')navigator.vibrate?.(10);
 }
 document.addEventListener('pointerdown',e=>{
- const b=e.target.closest('.blk[data-i]');if(!b||e.button>0||!ready)return;
- drag={b,rz:e.target.classList.contains('rz'),id:e.pointerId,x:e.clientX,y:e.clientY,d:b.dataset.d,i:+b.dataset.i,active:false,type:e.pointerType};
+ const b=e.target.closest('.blk[data-i],.blk[data-r]');if(!b||e.button>0||!ready)return;
+ drag={b,rz:e.target.classList.contains('rz'),id:e.pointerId,x:e.clientX,y:e.clientY,d:b.dataset.d,i:+b.dataset.i,r:b.dataset.r||null,active:false,type:e.pointerType};
  if(e.pointerType==='touch')drag.t=setTimeout(startDrag,350);
 });
 document.addEventListener('pointermove',e=>{
@@ -485,6 +695,10 @@ function endDrag(e,cancel){
  clearTimeout(drag.t);const g=drag;drag=null;
  if(!g.active)return;
  noClick=true;setTimeout(()=>{noClick=false},60);
+ if(g.r){const r=reps().find(z=>z.id===g.r),to=g.nc?.dataset.d||g.d;if(cancel||!r){render();return}
+  const it={t:r.t,done:false,at:r.at,dur:+r.dur||60};if(r.cls)it.cls=r.cls;
+  if(g.rz){if(g.nd==null||g.nd===g.dur0){render();return}it.dur=g.nd}else{if((g.ns==null||g.ns===g.s0)&&to===g.d){render();return}it.at=hm(g.ns??g.s0)}
+  mutate('rep',{list:[]},d=>{const y=d.list.find(z=>z.id===g.r);if(y){y.sk||(y.sk={});y.sk[g.d]=1}},false);addItem(to,it);toast('Changed just this day. The rest still repeat.');return}
  const x=tasks(g.d)[g.i];
  if(cancel||!x){render();return}
  const item={...x},to=g.nc?.dataset.d||g.d;
@@ -502,7 +716,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&drag){const g=drag;
 /* account, sync, import/export, install */
 const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-const KEY=/^(settings|habits|goals|tt|todo|cd|m\d{4}-\d{2}|w\d{4}-\d{2}-\d{2})$/;
+const KEY=/^(settings|habits|goals|tt|todo|cd|rep|grades|m\d{4}-\d{2}|w\d{4}-\d{2}-\d{2})$/;
 function renderFoot(){
  const tools='<button class="lnk" data-a="settings">Settings</button><button class="lnk" data-a="exp">Copy my data</button><button class="lnk" data-a="imp">Import data</button>';
  $('#foot').innerHTML=mode==='db'
@@ -580,8 +794,10 @@ function buildSchedule(){
  lcache=new Map();
  const p=remP(),now=Date.now(),T=today(),out=[],cls=+p.cls,hw=+p.hw,hab=+p.hab;
  for(let i=0;i<8;i++){const s=add(T,i);if(s>MAX)break;
-  if(cls)for(const b of blocks(s)){if(b.k==='i'&&b.done)continue;out.push({id:rid('b'+s+b.k+b.s+b.t),at:atMs(s,b.s-cls),title:`${b.t} at ${fT(b.s)}`,body:(b.k==='c'?'Class starts':'Starts')+` in ${cls} min`+(b.room?' · '+b.room:''),url:'./#day'})}
-  if(hab&&habits().length)out.push({id:'h'+s.replace(/-/g,''),at:atMs(s,hab*60),title:'Habit check-in',body:'Tick off today\'s habits before bed.',hab:s,url:'./#day'});
+  if(cls)for(const b of blocks(s)){if(b.k!=='c'&&b.done)continue;out.push({id:rid('b'+s+b.k+b.s+b.t),at:atMs(s,b.s-cls),title:`${b.t} at ${fT(b.s)}`,body:(b.k==='c'?'Class starts':'Starts')+` in ${cls} min`+(b.room?' · '+b.room:''),url:'./#day'})}
+  const hn=habits().filter(x=>need(x,s));
+  if(hab&&hn.length)out.push({id:'h'+s.replace(/-/g,''),at:atMs(s,hab*60),title:'Habit check-in',body:'Tick off today\'s habits before bed.',hab:s,habs:hn.map(x=>x.id),url:'./#day'});
+  for(const x of hn){const r=tm(x.rem);if(r==null)continue;const g=goalOf(x);out.push({id:rid('q'+x.id+s),at:atMs(s,r),title:x.name,body:g>1?`Goal today: ${g}${x.unit?' '+x.unit:''}`:'Time for this habit.',hab:s,hid:x.id,url:'./#day'})}
  }
  if(hw)for(const x of todos()){if(x.done||!isDate(x.due)||x.due<T||x.due>add(T,8))continue;const sub=clsOf(x.cls)?.name||'From your to-do list';
   if(x.due>T)out.push({id:rid('t'+x.id+x.due),at:atMs(add(x.due,-1),hw*60),title:`Due tomorrow: ${x.t}`,body:sub,url:'./#todo'});
@@ -639,17 +855,34 @@ ACT.settings=async()=>{
   <label class="fld">Homework due${opt('hw',hrs(15,21,'Night before, '),p.hw)}</label></div>
   <div class="two"><label class="fld">Countdowns${opt('cd',[[1,'Day before and morning of'],[0,'Off']],p.cd)}</label>
   <label class="fld">Habit check-in${opt('hab',hrs(17,22),p.hab)}</label></div>
-  <p class="muted" style="margin:0">Reminders are sent about every 5 minutes, so one can arrive a few minutes early or late. Turn them on separately on each device you want them on.</p></section>
+  <p class="muted" style="margin:0">Reminders are sent about every 5 minutes, so one can arrive a few minutes early or late. Turn them on separately on each device you want them on.</p>
+  <label class="chk"><input type="checkbox" name="badge"${S().badge===false?'':' checked'}> Show what's left today as a number on the app icon</label></section>
  <section class="sset"><h4>Cover</h4><div class="swr" role="radiogroup" aria-label="Cover">${COVERS.map(([k,l,c])=>`<label class="swl"><input type="radio" name="cover" value="${k}"${k===cov?' checked':''}><span class="sw" style="--s:${c}"></span><span>${l}</span></label>`).join('')}</div></section>
  <section class="sset"><h4>Day hours</h4><div class="two"><label class="fld">Day starts${opt('hs',[4,5,6,7,8,9,10,11,12].map(v=>[v,fT(v*60)]),HS())}</label><label class="fld">Day ends${opt('he',[14,15,16,17,18,19,20,21,22,23,24].map(v=>[v,v===24?'Midnight':fT(v*60)]),HE())}</label></div><p class="muted" style="margin:0">The hours your Today and Week timelines show.</p></section>
  <section class="sset"><h4>Your data</h4><p class="muted" style="margin:0">Copy your whole planner as text for a backup, or paste data from the Claude planner or another device.</p><div class="row"><button type="button" class="ghost" data-x="exp">Copy my data</button><button type="button" class="ghost" data-x="imp">Import data</button></div></section>
  <section class="sset"><h4>Account</h4>${db?`<p style="margin:0">Signed in as <b>${esc(email)}</b>. Your planner syncs between your phone and computer.</p><button type="button" class="ghost" data-x="out">Sign out</button>`:`<p style="margin:0">Not signed in, so this planner only saves in this browser.</p>`}</section>`,
  f=>{
   const rem={cls:+f.cls||0,hw:+f.hw||0,cd:+f.cd||0,hab:+f.hab||0},want=!!f.on;
-  mutate('settings',{},d=>{d.rem=rem;if(COVERS.some(c=>c[0]===f.cover))d.cover=f.cover;d.hs=+f.hs||7;d.he=+f.he||22});lastSched='';
+  mutate('settings',{},d=>{d.rem=rem;if(COVERS.some(c=>c[0]===f.cover))d.cover=f.cover;d.hs=+f.hs||7;d.he=+f.he||22;d.badge=!!f.badge});lastSched='';
   if(s.ok&&want&&!on)enablePush(s).then(ok=>{if(ok)toast('Reminders are on for this device')}).catch(()=>toast('Couldn\'t turn on reminders. Try again.'));
   else if(s.ok&&!want&&on)disablePush(s).then(()=>toast('Reminders are off for this device'));
   else toast('Settings saved');
  },null,'Save');
 };
 ACT.rem=ACT.settings;
+
+/* move unfinished plans to another day, with one undo for both week docs */
+function carry(from,to,msg){
+ const L=tasks(from).filter(x=>!x.done);if(!L.length)return;
+ const ks=[...new Set([wk(from),wk(to)])],prev={};for(const k of ks)prev[k]=docs[k]?structuredClone(docs[k]):null;
+ const moved=L.map(x=>({...x}));
+ mutate(wk(from),{days:{},top:[]},d=>{if(d.days?.[from])d.days[from]=d.days[from].filter(x=>x.done)},false);
+ mutate(wk(to),{days:{},top:[]},d=>{d.days||(d.days={});(d.days[to]||(d.days[to]=[])).push(...moved)});
+ toast(msg.replace('#',`${L.length} thing${L.length===1?'':'s'}`),()=>{for(const k of ks){docs[k]=prev[k]??{days:{},top:[]};dirty.add(k);flush(k)}render()});
+}
+/* number on the app icon: to-dos due today or overdue, plus today's unfinished plans */
+function badge(){
+ if(!ready||!('setAppBadge' in navigator))return;const T=today();
+ const n=S().badge===false?0:todos().filter(x=>!x.done&&x.due&&x.due<=T).length+tasks(T).filter(x=>!x.done).length+occ(T).filter(r=>!repDone(r,T)).length;
+ (n?navigator.setAppBadge(n):navigator.clearAppBadge()).catch(()=>{});
+}
