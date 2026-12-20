@@ -59,6 +59,22 @@ The values in `firebase-config.js` are meant to be public. Your data is protecte
 
 On your computer, just bookmark the address and sign in with the same account.
 
+## Reminders
+Tap **Reminders** at the bottom of the app on each device you want notifications on. On iPhone this only works in the app added to your home screen.
+
+How it works:
+- The app saves the next week of reminders to `users/{uid}/push/schedule`, and each device's push address to `users/{uid}/push/subs`.
+- [`.github/workflows/reminders.yml`](.github/workflows/reminders.yml) runs [`scripts/send-reminders.mjs`](scripts/send-reminders.mjs) every 5 minutes. It sends whatever is due as a Web Push notification.
+- The workflow signs in to Google Cloud without a stored key, using Workload Identity Federation:
+  - service account `reminder-sender@planner-2027-fkwgn.iam.gserviceaccount.com`
+  - role: `roles/datastore.user`
+  - only this repo can use it, through pool `github` and provider `planner-2027`
+- The Web Push keys are stored in the repo:
+  - public key: variable `VAPID_PUBLIC_KEY`, also copied into `js/push-config.js`
+  - private key: secret `VAPID_PRIVATE_KEY`
+- GitHub can start scheduled jobs a few minutes late, so reminders aren't always on the exact minute.
+- Actions logs are public for a public repo, so the sender only logs counts.
+
 ## Moving data from the Claude version
 1. In the Claude planner, tap **Copy my data** at the bottom of the page.
 2. In this app, tap **Import data** at the bottom, paste, and tap **Import**.

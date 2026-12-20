@@ -1,0 +1,13 @@
+{
+  "name": "planner-reminders",
+  "private": true,
+  "type": "module",
+  "description": "Sends 2027 planner reminders as Web Push notifications",
+  "scripts": {
+    "send": "node send-reminders.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "web-push": "^3.6.7"
+  }
+}

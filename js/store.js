@@ -44,3 +44,11 @@ export const listen = (uid, next, error) =>
 
 export const write = (uid, key, data) =>
   fb.fs.setDoc(fb.fs.doc(fb.db, 'users', uid, 'planner', key), data);
+
+// Reminders live under users/{uid}/push: "schedule" (what to send and when),
+// "subs" (one entry per device that turned reminders on) and "sent" (kept by the sender).
+export const writePush = (uid, key, data, merge = false) =>
+  fb.fs.setDoc(fb.fs.doc(fb.db, 'users', uid, 'push', key), data, { merge });
+
+export const removeSub = (uid, id) =>
+  fb.fs.setDoc(fb.fs.doc(fb.db, 'users', uid, 'push', 'subs'), { [id]: fb.fs.deleteField() }, { merge: true });

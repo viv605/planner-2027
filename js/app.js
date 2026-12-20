@@ -1,4 +1,5 @@
 import * as store from './store.js';
+import { vapidPublicKey } from './push-config.js';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -62,6 +63,7 @@ function mutate(k,def,fn,re=true){
  const d=structuredClone(docs[k]??def);fn(d);docs[k]=d;dirty.add(k);
  clearTimeout(timers[k]);timers[k]=setTimeout(()=>flush(k),450);
  if(re)render();
+ schedSoon();
 }
 function flush(k){
  clearTimeout(timers[k]);const data=docs[k];
@@ -502,7 +504,7 @@ const standalone=matchMedia('(display-mode: standalone)').matches||navigator.sta
 const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const KEY=/^(settings|habits|goals|tt|todo|cd|m\d{4}-\d{2}|w\d{4}-\d{2}-\d{2})$/;
 function renderFoot(){
- const tools='<button class="lnk" data-a="exp">Copy my data</button><button class="lnk" data-a="imp">Import data</button>';
+ const tools=(mode==='db'?'<button class="lnk" data-a="rem">Reminders</button>':'')+'<button class="lnk" data-a="exp">Copy my data</button><button class="lnk" data-a="imp">Import data</button>';
  $('#foot').innerHTML=mode==='db'
   ?`<span>Signed in as <b>${esc(email)}</b>. Your planner syncs between your phone and computer.</span><span class="fl">${tools}<button class="lnk" data-a="out">Sign out</button></span>`
   :`<span>${store.configured?'':'Sync isn\'t set up yet, so this only saves in this browser.'}</span><span class="fl">${tools}</span>`;
@@ -544,8 +546,8 @@ function startUser(u){
  const timer=setTimeout(()=>{if(!ready){slow=true;render()}},8000);
  unsub=store.listen(me,snap=>{
   for(const ch of snap.docChanges()){const id=ch.doc.id;if(!KEY.test(id)||dirty.has(id))continue;if(ch.type==='removed')delete docs[id];else docs[id]=ch.doc.data()}
-  if(!ready&&(!snap.metadata.fromCache||snap.size>0)){ready=true;mode='db';slow=false;clearTimeout(timer);render();return}
-  if(ready)safeRender();
+  if(!ready&&(!snap.metadata.fromCache||snap.size>0)){ready=true;mode='db';slow=false;clearTimeout(timer);render();schedSoon();return}
+  if(ready){safeRender();schedSoon()}
  },err=>{clearTimeout(timer);mode='db';ready=true;slow=false;safeRender();toast(err?.code==='permission-denied'?'Can\'t open your planner: check the Firestore rules in the setup guide.':'Lost the connection to your planner. Changes will sync when you\'re back online.')});
 }
 let lastToday=today();
@@ -563,3 +565,79 @@ async function boot(){
  store.onUser(startUser);
 }
 boot();
+
+/* reminders: this device works out the next week of reminders and saves them to
+   users/{uid}/push/schedule; a scheduled GitHub Action sends the ones that are due. */
+const REMD={cls:10,hw:19,cd:1,hab:0};
+const remP=()=>({...REMD,...(docs.settings?.rem||{})});
+const atMs=(s,min)=>{const d=pd(s);d.setMinutes(min);return d.getTime()};
+const rid=s=>String(s).replace(/[^a-z0-9]/gi,'').slice(0,60);
+function buildSchedule(){
+ lcache=new Map();
+ const p=remP(),now=Date.now(),T=today(),out=[],cls=+p.cls,hw=+p.hw,hab=+p.hab;
+ for(let i=0;i<8;i++){const s=add(T,i);if(s>MAX)break;
+  if(cls)for(const b of blocks(s)){if(b.k==='i'&&b.done)continue;out.push({id:rid('b'+s+b.k+b.s+b.t),at:atMs(s,b.s-cls),title:`${b.t} at ${fT(b.s)}`,body:(b.k==='c'?'Class starts':'Starts')+` in ${cls} min`+(b.room?' · '+b.room:''),url:'./#day'})}
+  if(hab&&habits().length)out.push({id:'h'+s.replace(/-/g,''),at:atMs(s,hab*60),title:'Habit check-in',body:'Tick off today\'s habits before bed.',hab:s,url:'./#day'});
+ }
+ if(hw)for(const x of todos()){if(x.done||!isDate(x.due)||x.due<T||x.due>add(T,8))continue;const sub=clsOf(x.cls)?.name||'From your to-do list';
+  if(x.due>T)out.push({id:rid('t'+x.id+x.due),at:atMs(add(x.due,-1),hw*60),title:`Due tomorrow: ${x.t}`,body:sub,url:'./#todo'});
+  out.push({id:rid('u'+x.id+x.due),at:atMs(x.due,7*60+30),title:`Due today: ${x.t}`,body:sub,url:'./#todo'});
+ }
+ if(+p.cd)for(const x of cds()){if(!isDate(x.date)||x.date<T||x.date>add(T,8))continue;
+  out.push({id:rid('c'+x.id+x.date),at:atMs(add(x.date,-1),(hw||19)*60),title:`Tomorrow: ${x.t}`,body:'Get everything ready tonight.',url:'./#todo'});
+  out.push({id:rid('d'+x.id+x.date),at:atMs(x.date,7*60+30),title:`Today: ${x.t}`,body:'You\'ve got this!',url:'./#todo'});
+ }
+ return out.filter(x=>x.at>now-60e3).sort((a,b)=>a.at-b.at).slice(0,250);
+}
+let schedT=null,lastSched='',subChecked=false;
+function schedSoon(){clearTimeout(schedT);schedT=setTimeout(syncSchedule,4000)}
+function syncSchedule(){
+ if(mode!=='db'||!me||!ready)return;
+ ensureSub();
+ const items=buildSchedule(),j=JSON.stringify(items);
+ if(j===lastSched)return;lastSched=j;
+ store.writePush(me,'schedule',{items,updated:Date.now()}).catch(()=>{lastSched=''});
+}
+setInterval(()=>{if(!document.hidden)syncSchedule()},30*60e3);
+
+const b64u=s=>{const b=atob((s+'='.repeat((4-s.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))};
+const subId=e=>rid(btoa(e).slice(-48))||'device';
+const device=()=>ios?'iPhone':/Android/.test(navigator.userAgent)?'Android':'Computer';
+async function pushState(){
+ if(ios&&!standalone)return {ok:false,why:'install'};
+ if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))return {ok:false,why:'unsupported'};
+ const reg=await navigator.serviceWorker.getRegistration();if(!reg)return {ok:false,why:'unsupported'};
+ return {ok:true,reg,sub:await reg.pushManager.getSubscription(),perm:Notification.permission};
+}
+const saveSub=sub=>{const j=sub.toJSON();return store.writePush(me,'subs',{[subId(j.endpoint)]:{endpoint:j.endpoint,keys:j.keys,device:device(),added:Date.now()}},true)};
+async function ensureSub(){if(subChecked||!me||!vapidPublicKey)return;subChecked=true;try{const s=await pushState();if(s.ok&&s.sub&&s.perm==='granted')await saveSub(s.sub)}catch(e){}}
+async function enablePush(s){
+ if(!vapidPublicKey){toast('Reminders aren\'t switched on for this app yet.');return false}
+ const perm=await Notification.requestPermission();
+ if(perm!=='granted'){toast(ios?'Notifications are off. Turn them on in iPhone Settings → Notifications → Planner.':'Notifications are blocked. Allow them for this site in your browser settings.');return false}
+ const sub=s.sub||await s.reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(vapidPublicKey)});
+ await saveSub(sub);lastSched='';syncSchedule();
+ s.reg.showNotification('Reminders are on',{body:'This is how your planner reminders will look.',icon:'icons/icon-192.png',badge:'icons/icon-192.png',tag:'rem-on'});
+ return true;
+}
+async function disablePush(s){if(!s.sub)return;const id=subId(s.sub.endpoint);try{await s.sub.unsubscribe()}catch(e){}await store.removeSub(me,id).catch(()=>{})}
+ACT.rem=async()=>{
+ const s=await pushState().catch(()=>({ok:false,why:'unsupported'})),p=remP(),on=!!(s.ok&&s.sub&&s.perm==='granted');
+ const opt=(name,list,v)=>`<select name="${name}">${list.map(([k,l])=>`<option value="${k}"${String(k)===String(v)?' selected':''}>${l}</option>`).join('')}</select>`;
+ const hrs=(a,b,pre)=>{const r=[[0,'Off']];for(let h=a;h<=b;h++)r.push([h,(pre||'')+fT(h*60)]);return r};
+ const note=!s.ok?(s.why==='install'?'<p class="late" style="margin:0">On iPhone, reminders only work in the installed app. In Safari tap Share → Add to Home Screen, open Planner from your home screen, then come back here.</p>':'<p class="late" style="margin:0">This browser can\'t get reminders. Use the installed app on iPhone, or Chrome or Edge on a computer.</p>'):s.perm==='denied'?'<p class="late" style="margin:0">Notifications are blocked for this app. Turn them on in your phone or browser settings, then come back here.</p>':'';
+ openDlg(`<h3>Reminders</h3>${note}
+ <label class="chk"><input type="checkbox" name="on"${on?' checked':''}${s.ok&&s.perm!=='denied'?'':' disabled'}> Send reminders to this ${ios?'iPhone':'device'}</label>
+ <div class="two"><label class="fld">Classes and plans${opt('cls',[[0,'Off'],[5,'5 min before'],[10,'10 min before'],[15,'15 min before'],[30,'30 min before']],p.cls)}</label>
+ <label class="fld">Homework due${opt('hw',hrs(15,21,'Night before, '),p.hw)}</label></div>
+ <div class="two"><label class="fld">Countdowns${opt('cd',[[1,'Day before and morning of'],[0,'Off']],p.cd)}</label>
+ <label class="fld">Habit check-in${opt('hab',hrs(17,22),p.hab)}</label></div>
+ <p class="muted" style="margin:0">A free scheduled job sends reminders about every 5 minutes, so one can arrive a few minutes early or late. Reminders cover the coming week and refresh whenever you open the planner on any device.</p>`,
+ f=>{
+  const rem={cls:+f.cls||0,hw:+f.hw||0,cd:+f.cd||0,hab:+f.hab||0},want=!!f.on;
+  mutate('settings',{},d=>{d.rem=rem},false);lastSched='';
+  if(s.ok&&want&&!on)enablePush(s).then(ok=>{if(ok)toast('Reminders are on for this device')}).catch(()=>toast('Couldn\'t turn on reminders. Try again.'));
+  else if(s.ok&&!want&&on)disablePush(s).then(()=>toast('Reminders are off for this device'));
+  else toast('Reminder settings saved');
+ },null,'Save');
+};

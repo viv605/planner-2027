@@ -1,0 +1,50 @@
+name: Send reminders
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write   # lets the job sign in to Google Cloud without a stored key
+  actions: write    # lets the job keep this schedule from being paused
+
+concurrency:
+  group: reminders
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scripts/package-lock.json
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/715951024572/locations/global/workloadIdentityPools/github/providers/planner-2027
+          service_account: reminder-sender@planner-2027-fkwgn.iam.gserviceaccount.com
+
+      - run: npm ci --no-fund --no-audit
+        working-directory: scripts
+
+      - run: node send-reminders.mjs
+        working-directory: scripts
+        env:
+          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+
+      # GitHub pauses scheduled workflows after 60 days without repository activity.
+      # Re-enabling it on each run keeps reminders going.
+      - name: Keep the schedule active
+        if: github.event_name == 'schedule'
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/reminders.yml/enable" || true
+        env:
+          GH_TOKEN: ${{ github.token }}

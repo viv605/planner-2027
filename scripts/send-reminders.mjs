@@ -1,0 +1,79 @@
+// Sends planner reminders as Web Push notifications. Run every few minutes by
+// .github/workflows/reminders.yml. Each signed-in person's app keeps
+//   users/{uid}/push/schedule  { items: [{ id, at, title, body, url, hab? }] }
+//   users/{uid}/push/subs      { [deviceId]: { endpoint, keys } }
+// and this script records what it has sent in users/{uid}/push/sent.
+// Logs only counts: GitHub Actions logs of a public repo are public.
+import { initializeApp, applicationDefault } from 'firebase-admin/app';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import webpush from 'web-push';
+
+const PROJECT = process.env.FIREBASE_PROJECT || 'planner-2027-fkwgn';
+const SITE = 'https://viv605.github.io/planner-2027/';
+const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY } = process.env;
+if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) throw new Error('VAPID keys are missing');
+
+initializeApp({ credential: applicationDefault(), projectId: PROJECT });
+const db = getFirestore();
+webpush.setVapidDetails(SITE, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+
+const now = Date.now();
+const EARLY = 4 * 60e3;                 // send up to 4 minutes before the time
+const LATE_CLASS = 20 * 60e3;           // a class reminder is useless much after
+const LATE_OTHER = 3 * 60 * 60e3;       // homework, countdowns and habits can be later
+const KEEP = 2 * 24 * 60 * 60e3;
+
+const groups = new Map();
+for (const d of (await db.collectionGroup('push').get()).docs) {
+  const user = d.ref.parent.parent;
+  if (!user || user.parent.id !== 'users') continue;
+  if (!groups.has(user.id)) groups.set(user.id, {});
+  groups.get(user.id)[d.id] = d.data();
+}
+
+let users = 0, delivered = 0, skipped = 0, dropped = 0;
+for (const [uid, u] of groups) {
+  const subs = Object.entries(u.subs || {}).filter(([, s]) => s && s.endpoint && s.keys);
+  const items = Array.isArray(u.schedule?.items) ? u.schedule.items : [];
+  if (!subs.length || !items.length) continue;
+  users++;
+  const sent = new Set(Array.isArray(u.sent?.ids) ? u.sent.ids : []);
+  const due = items.filter(x => x && x.id && typeof x.at === 'number' && !sent.has(x.id)
+    && x.at <= now + EARLY && x.at > now - (String(x.id).startsWith('b') ? LATE_CLASS : LATE_OTHER));
+  if (!due.length) continue;
+
+  let habitList = null;
+  const gone = new Set();
+  for (const x of due) {
+    sent.add(x.id);
+    let body = x.body || '';
+    if (x.hab) {
+      habitList ??= (await db.doc(`users/${uid}/planner/habits`).get()).data()?.list || [];
+      const m = (await db.doc(`users/${uid}/planner/m${String(x.hab).slice(0, 7)}`).get()).data() || {};
+      const day = +String(x.hab).slice(8);
+      const left = habitList.filter(h => !(m.c?.[h.id] || []).includes(day) && !(m.s?.[h.id] || []).includes(day));
+      if (!left.length) { skipped++; continue; }
+      body = `${left.length} left today: ${left.slice(0, 3).map(h => h.name).join(', ')}${left.length > 3 ? '…' : ''}`;
+    }
+    const payload = JSON.stringify({ title: x.title || '2027 planner', body, tag: x.id, url: x.url || './' });
+    for (const [sid, s] of subs) {
+      if (gone.has(sid)) continue;
+      try {
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, payload, { TTL: 3600, urgency: 'high' });
+        delivered++;
+      } catch (e) {
+        if (e.statusCode === 404 || e.statusCode === 410) {
+          gone.add(sid);
+          dropped++;
+          await db.doc(`users/${uid}/push/subs`).update({ [sid]: FieldValue.delete() });
+        } else {
+          console.error('push failed with status', e.statusCode || 'unknown');
+        }
+      }
+    }
+  }
+  const keep = [...sent].filter(id => items.some(x => x.id === id && x.at > now - KEEP));
+  await db.doc(`users/${uid}/push/sent`).set({ ids: keep, at: now });
+}
+
+console.log(`checked ${users} user(s): delivered ${delivered}, skipped ${skipped}, removed ${dropped} old device(s)`);
