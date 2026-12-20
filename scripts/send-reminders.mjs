@@ -22,6 +22,7 @@ const EARLY = 4 * 60e3;                 // send up to 4 minutes before the time
 const LATE_CLASS = 20 * 60e3;           // a class reminder is useless much after
 const LATE_OTHER = 3 * 60 * 60e3;       // homework, countdowns and habits can be later
 const KEEP = 2 * 24 * 60 * 60e3;
+const TEST = process.env.TEST_PUSH === 'true'; // manual run with "test" ticked
 
 const groups = new Map();
 for (const d of (await db.collectionGroup('push').get()).docs) {
@@ -31,12 +32,36 @@ for (const d of (await db.collectionGroup('push').get()).docs) {
   groups.get(user.id)[d.id] = d.data();
 }
 
-let users = 0, delivered = 0, skipped = 0, dropped = 0;
+let users = 0, devices = 0, delivered = 0, skipped = 0, dropped = 0;
+
+async function send(uid, subs, gone, payload) {
+  for (const [sid, s] of subs) {
+    if (gone.has(sid)) continue;
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, payload, { TTL: 3600, urgency: 'high' });
+      delivered++;
+    } catch (e) {
+      if (e.statusCode === 404 || e.statusCode === 410) {
+        gone.add(sid);
+        dropped++;
+        await db.doc(`users/${uid}/push/subs`).update({ [sid]: FieldValue.delete() });
+      } else {
+        console.error('push failed with status', e.statusCode || 'unknown');
+      }
+    }
+  }
+}
 for (const [uid, u] of groups) {
   const subs = Object.entries(u.subs || {}).filter(([, s]) => s && s.endpoint && s.keys);
   const items = Array.isArray(u.schedule?.items) ? u.schedule.items : [];
-  if (!subs.length || !items.length) continue;
+  if (!subs.length) continue;
   users++;
+  devices += subs.length;
+  if (TEST) {
+    await send(uid, subs, new Set(), JSON.stringify({ title: 'Test reminder', body: 'Your planner reminders are working.', tag: 'test', url: './' }));
+    continue;
+  }
+  if (!items.length) continue;
   const sent = new Set(Array.isArray(u.sent?.ids) ? u.sent.ids : []);
   const due = items.filter(x => x && x.id && typeof x.at === 'number' && !sent.has(x.id)
     && x.at <= now + EARLY && x.at > now - (String(x.id).startsWith('b') ? LATE_CLASS : LATE_OTHER));
@@ -56,24 +81,10 @@ for (const [uid, u] of groups) {
       body = `${left.length} left today: ${left.slice(0, 3).map(h => h.name).join(', ')}${left.length > 3 ? '…' : ''}`;
     }
     const payload = JSON.stringify({ title: x.title || '2027 planner', body, tag: x.id, url: x.url || './' });
-    for (const [sid, s] of subs) {
-      if (gone.has(sid)) continue;
-      try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, payload, { TTL: 3600, urgency: 'high' });
-        delivered++;
-      } catch (e) {
-        if (e.statusCode === 404 || e.statusCode === 410) {
-          gone.add(sid);
-          dropped++;
-          await db.doc(`users/${uid}/push/subs`).update({ [sid]: FieldValue.delete() });
-        } else {
-          console.error('push failed with status', e.statusCode || 'unknown');
-        }
-      }
-    }
+    await send(uid, subs, gone, payload);
   }
   const keep = [...sent].filter(id => items.some(x => x.id === id && x.at > now - KEEP));
   await db.doc(`users/${uid}/push/sent`).set({ ids: keep, at: now });
 }
 
-console.log(`checked ${users} user(s): delivered ${delivered}, skipped ${skipped}, removed ${dropped} old device(s)`);
+console.log(`${TEST ? 'TEST: ' : ''}checked ${users} user(s) with ${devices} device(s): delivered ${delivered}, skipped ${skipped}, removed ${dropped} old device(s)`);
