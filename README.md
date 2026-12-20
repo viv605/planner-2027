@@ -15,6 +15,22 @@ It's plain HTML, CSS and JavaScript with no build step. GitHub Pages hosts it fo
 
 ## Setup
 
+**This copy is already set up.** It's connected to the Firebase project `planner-2027-fkwgn`:
+- Email/password sign-in is on
+- The Firestore database is in the `nam5` (US) region
+- The rules from `firestore.rules` are live
+
+To change the rules or sign-in settings later, edit `firestore.rules` or `firebase.json` and run:
+```
+firebase deploy --only firestore:rules,auth --project planner-2027-fkwgn
+```
+The "Continue with Google" button is hidden. To use it:
+1. Turn on Google in Firebase → Authentication → Sign-in method.
+2. Add `viv605.github.io` under Authentication → Settings → Authorized domains.
+3. Remove `hidden` from `<div id="agoogle">` in `index.html`.
+
+The steps below are for setting up a fresh copy.
+
 ### 1. Firebase (about 5 minutes, free)
 1. Go to <https://console.firebase.google.com>, then **Create a project**. Name it something like `planner-2027`. You can turn Google Analytics off.
 2. On the project home page, click the **Web** button (`</>`) to add a web app. Name it `planner`. Skip Firebase Hosting.
