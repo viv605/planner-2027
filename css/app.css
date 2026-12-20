@@ -281,3 +281,17 @@ nav .short{display:none}
  #app{padding-bottom:calc(66px + env(safe-area-inset-bottom,0px))}
  #toast{bottom:calc(78px + env(safe-area-inset-bottom,0px))}
 }
+.hright{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.bell{display:flex;align-items:center;gap:6px;border:2px solid rgba(255,255,255,.85);background:rgba(0,0,0,.22);color:#fff;border-radius:999px;padding:6px 16px 6px 12px;min-height:44px;font-weight:600}
+.bell[hidden]{display:none}
+.bell svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+dialog{overflow:auto;overscroll-behavior:contain}
+.sset{display:grid;gap:10px;padding-top:14px;border-top:2px solid var(--line)}
+.sset h4{margin:0;font-family:Caveat,cursive;font-size:26px;line-height:1.1}
+.swr{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.swl{position:relative;display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 10px 4px 6px;border:2px solid var(--line);border-radius:999px;cursor:pointer;font-weight:600;font-size:15px}
+.swl input{position:absolute;opacity:0;pointer-events:none}
+.swl .sw{border-color:var(--card);flex:none}
+.swl:has(input:checked){border-color:var(--ink)}
+.swl:has(input:focus-visible){outline:3px solid var(--acc);outline-offset:2px}
+.swl .sw{display:inline-block;width:28px;height:28px}

@@ -1,7 +1,8 @@
-// Offline support: the app's own files are fetched fresh when online and served
+// Offline support: the app's own files are fetched fresh when online (checked with
+// GitHub every time, so updates show up straight away) and served
 // from the cache when offline. Fonts and the Firebase library are cached after first use.
 // Your planner data itself is kept offline by Firestore, not by this file.
-const CACHE = 'planner-v2';
+const CACHE = 'planner-v3';
 const FILES = [
   './', './index.html', './css/app.css', './js/app.js', './js/store.js', './js/firebase-config.js', './js/push-config.js',
   './manifest.webmanifest', './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/favicon-64.png',
@@ -28,7 +29,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
   if (url.origin === location.origin) {
     e.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' })
         .then(res => {
           if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
           return res;

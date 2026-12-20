@@ -296,7 +296,7 @@ timetable(){
 function render(){
  lcache=new Map();scache=new Map();
  const cov=docs.settings?.cover||'gingham';document.documentElement.dataset.cover=cov;const tc=$('meta[name=theme-color]');if(tc)tc.content=getComputedStyle(document.documentElement).getPropertyValue('--c1').trim()||'#2f55d4';
- document.querySelectorAll('.sw').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===cov));
+ document.querySelectorAll('.covers .sw').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===cov));
  document.querySelectorAll('nav button').forEach(b=>b.dataset.v===st.view?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
  const dl=daysTo('2027-01-01');$('#sub').textContent=dl>0?`${dl} day${dl===1?'':'s'} until 2027`:'Plan the day, keep the habits';
  if(mode==='loading'){$('#main').innerHTML=`<div class="load"><h2>Opening your planner…</h2>${slow?'<p>Still connecting. Your saved planner can\'t be reached yet.</p>':''}</div>`;return}
@@ -328,7 +328,7 @@ function openDlg(html,onSave,onDel,saveL='Save'){
  dsub=onSave;ddel=onDel;dlg.showModal();dform.querySelector('input:not([type=checkbox]),select')?.focus();
 }
 dform.addEventListener('submit',e=>{e.preventDefault();const f=Object.fromEntries(new FormData(dform));if(!dsub||dsub(f)!==false)dlg.close()});
-dform.addEventListener('click',e=>{const x=e.target.closest('[data-x]')?.dataset.x;if(x==='close')dlg.close();else if(x==='del'){dlg.close();ddel?.()}else if(x==='tt'){dlg.close();go('timetable')}});
+dform.addEventListener('click',e=>{const x=e.target.closest('[data-x]')?.dataset.x;if(x==='close')dlg.close();else if(x==='del'){dlg.close();ddel?.()}else if(x==='tt'){dlg.close();go('timetable')}else if(x==='exp'||x==='imp'||x==='out'){dlg.close();ACT[x]()}});
 dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close()});
 dlg.addEventListener('close',()=>{if(pending){pending=false;render()}});
 function itemDlg(s,i,pre={}){
@@ -504,7 +504,7 @@ const standalone=matchMedia('(display-mode: standalone)').matches||navigator.sta
 const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const KEY=/^(settings|habits|goals|tt|todo|cd|m\d{4}-\d{2}|w\d{4}-\d{2}-\d{2})$/;
 function renderFoot(){
- const tools=(mode==='db'?'<button class="lnk" data-a="rem">Reminders</button>':'')+'<button class="lnk" data-a="exp">Copy my data</button><button class="lnk" data-a="imp">Import data</button>';
+ const tools='<button class="lnk" data-a="settings">Settings</button><button class="lnk" data-a="exp">Copy my data</button><button class="lnk" data-a="imp">Import data</button>';
  $('#foot').innerHTML=mode==='db'
   ?`<span>Signed in as <b>${esc(email)}</b>. Your planner syncs between your phone and computer.</span><span class="fl">${tools}<button class="lnk" data-a="out">Sign out</button></span>`
   :`<span>${store.configured?'':'Sync isn\'t set up yet, so this only saves in this browser.'}</span><span class="fl">${tools}</span>`;
@@ -559,7 +559,11 @@ async function boot(){
  if(ios&&!standalone){try{if(!localStorage.getItem('p27hint'))$('#hint').hidden=false}catch(e){}}
  render();
  setInterval(()=>{if(ready&&st.view==='day'&&!document.hidden)renderNow()},30000);
- if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
+ if('serviceWorker' in navigator&&location.protocol!=='file:'){
+  const had=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!dlg.open&&!document.activeElement?.matches('input,textarea,select')){flushAll();location.reload()}});
+  navigator.serviceWorker.register('./sw.js').then(r=>r.update()).catch(()=>{});
+ }
  if(!store.configured){local();return}
  try{await store.init()}catch(e){toast('Couldn\'t load sync. Check your internet connection.');local();return}
  store.onUser(startUser);
@@ -621,23 +625,31 @@ async function enablePush(s){
  return true;
 }
 async function disablePush(s){if(!s.sub)return;const id=subId(s.sub.endpoint);try{await s.sub.unsubscribe()}catch(e){}await store.removeSub(me,id).catch(()=>{})}
-ACT.rem=async()=>{
- const s=await pushState().catch(()=>({ok:false,why:'unsupported'})),p=remP(),on=!!(s.ok&&s.sub&&s.perm==='granted');
+const COVERS=[['gingham','Gingham','#2f55d4'],['polka','Polka dots','#d93d78'],['stripes','Stripes','#1f8a5b'],['spots','Spots','#b5652a'],['icy','Icy blue','#2a7fb8'],['jelly','Grape jelly','#7b4fe0']];
+ACT.settings=async()=>{
+ const db=mode==='db',s=db?await pushState().catch(()=>({ok:false,why:'unsupported'})):{ok:false,why:'signin'},p=remP(),on=!!(s.ok&&s.sub&&s.perm==='granted'),cov=docs.settings?.cover||'gingham';
  const opt=(name,list,v)=>`<select name="${name}">${list.map(([k,l])=>`<option value="${k}"${String(k)===String(v)?' selected':''}>${l}</option>`).join('')}</select>`;
  const hrs=(a,b,pre)=>{const r=[[0,'Off']];for(let h=a;h<=b;h++)r.push([h,(pre||'')+fT(h*60)]);return r};
- const note=!s.ok?(s.why==='install'?'<p class="late" style="margin:0">On iPhone, reminders only work in the installed app. In Safari tap Share → Add to Home Screen, open Planner from your home screen, then come back here.</p>':'<p class="late" style="margin:0">This browser can\'t get reminders. Use the installed app on iPhone, or Chrome or Edge on a computer.</p>'):s.perm==='denied'?'<p class="late" style="margin:0">Notifications are blocked for this app. Turn them on in your phone or browser settings, then come back here.</p>':'';
- openDlg(`<h3>Reminders</h3>${note}
- <label class="chk"><input type="checkbox" name="on"${on?' checked':''}${s.ok&&s.perm!=='denied'?'':' disabled'}> Send reminders to this ${ios?'iPhone':'device'}</label>
- <div class="two"><label class="fld">Classes and plans${opt('cls',[[0,'Off'],[5,'5 min before'],[10,'10 min before'],[15,'15 min before'],[30,'30 min before']],p.cls)}</label>
- <label class="fld">Homework due${opt('hw',hrs(15,21,'Night before, '),p.hw)}</label></div>
- <div class="two"><label class="fld">Countdowns${opt('cd',[[1,'Day before and morning of'],[0,'Off']],p.cd)}</label>
- <label class="fld">Habit check-in${opt('hab',hrs(17,22),p.hab)}</label></div>
- <p class="muted" style="margin:0">A free scheduled job sends reminders about every 5 minutes, so one can arrive a few minutes early or late. Reminders cover the coming week and refresh whenever you open the planner on any device.</p>`,
+ const why={install:'On iPhone, reminders only work in the installed app. In Safari tap Share → Add to Home Screen, open Planner from your home screen, then come back here.',unsupported:'This browser can\'t get reminders. Use the installed app on iPhone, or Chrome or Edge on a computer.',signin:'Sign in to use reminders.'};
+ const note=!s.ok?`<p class="late" style="margin:0">${why[s.why]||why.unsupported}</p>`:s.perm==='denied'?'<p class="late" style="margin:0">Notifications are blocked for this app. Turn them on in your phone or browser settings, then come back here.</p>':'';
+ openDlg(`<h3>Settings</h3>
+ <section class="sset"><h4>Reminders</h4>${note}
+  <label class="chk"><input type="checkbox" name="on"${on?' checked':''}${s.ok&&s.perm!=='denied'?'':' disabled'}> Send reminders to this ${ios?'iPhone':'device'}</label>
+  <div class="two"><label class="fld">Classes and plans${opt('cls',[[0,'Off'],[5,'5 min before'],[10,'10 min before'],[15,'15 min before'],[30,'30 min before']],p.cls)}</label>
+  <label class="fld">Homework due${opt('hw',hrs(15,21,'Night before, '),p.hw)}</label></div>
+  <div class="two"><label class="fld">Countdowns${opt('cd',[[1,'Day before and morning of'],[0,'Off']],p.cd)}</label>
+  <label class="fld">Habit check-in${opt('hab',hrs(17,22),p.hab)}</label></div>
+  <p class="muted" style="margin:0">Reminders are sent about every 5 minutes, so one can arrive a few minutes early or late. Turn them on separately on each device you want them on.</p></section>
+ <section class="sset"><h4>Cover</h4><div class="swr" role="radiogroup" aria-label="Cover">${COVERS.map(([k,l,c])=>`<label class="swl"><input type="radio" name="cover" value="${k}"${k===cov?' checked':''}><span class="sw" style="--s:${c}"></span><span>${l}</span></label>`).join('')}</div></section>
+ <section class="sset"><h4>Day hours</h4><div class="two"><label class="fld">Day starts${opt('hs',[4,5,6,7,8,9,10,11,12].map(v=>[v,fT(v*60)]),HS())}</label><label class="fld">Day ends${opt('he',[14,15,16,17,18,19,20,21,22,23,24].map(v=>[v,v===24?'Midnight':fT(v*60)]),HE())}</label></div><p class="muted" style="margin:0">The hours your Today and Week timelines show.</p></section>
+ <section class="sset"><h4>Your data</h4><p class="muted" style="margin:0">Copy your whole planner as text for a backup, or paste data from the Claude planner or another device.</p><div class="row"><button type="button" class="ghost" data-x="exp">Copy my data</button><button type="button" class="ghost" data-x="imp">Import data</button></div></section>
+ <section class="sset"><h4>Account</h4>${db?`<p style="margin:0">Signed in as <b>${esc(email)}</b>. Your planner syncs between your phone and computer.</p><button type="button" class="ghost" data-x="out">Sign out</button>`:`<p style="margin:0">Not signed in, so this planner only saves in this browser.</p>`}</section>`,
  f=>{
   const rem={cls:+f.cls||0,hw:+f.hw||0,cd:+f.cd||0,hab:+f.hab||0},want=!!f.on;
-  mutate('settings',{},d=>{d.rem=rem},false);lastSched='';
+  mutate('settings',{},d=>{d.rem=rem;if(COVERS.some(c=>c[0]===f.cover))d.cover=f.cover;d.hs=+f.hs||7;d.he=+f.he||22});lastSched='';
   if(s.ok&&want&&!on)enablePush(s).then(ok=>{if(ok)toast('Reminders are on for this device')}).catch(()=>toast('Couldn\'t turn on reminders. Try again.'));
   else if(s.ok&&!want&&on)disablePush(s).then(()=>toast('Reminders are off for this device'));
-  else toast('Reminder settings saved');
+  else toast('Settings saved');
  },null,'Save');
 };
+ACT.rem=ACT.settings;
