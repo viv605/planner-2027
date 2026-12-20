@@ -1,0 +1,46 @@
+// Sync layer: Firebase Auth + Firestore when firebase-config.js is filled in,
+// otherwise the app falls back to saving in this browser only.
+import { firebaseConfig } from './firebase-config.js';
+
+const V = '10.14.1';
+const U = `https://www.gstatic.com/firebasejs/${V}/`;
+
+export const configured = !!(firebaseConfig && firebaseConfig.apiKey && !String(firebaseConfig.apiKey).startsWith('PASTE'));
+
+let fb = null;
+
+export async function init() {
+  if (!configured) return null;
+  const [a, au, fs] = await Promise.all([
+    import(U + 'firebase-app.js'),
+    import(U + 'firebase-auth.js'),
+    import(U + 'firebase-firestore.js'),
+  ]);
+  const app = a.initializeApp(firebaseConfig);
+  const auth = au.getAuth(app);
+  let db;
+  try {
+    db = fs.initializeFirestore(app, {
+      localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }),
+      ignoreUndefinedProperties: true,
+    });
+  } catch (e) {
+    db = fs.initializeFirestore(app, { ignoreUndefinedProperties: true });
+  }
+  fb = { app, auth, db, au, fs };
+  return fb;
+}
+
+export const onUser = cb => fb.au.onAuthStateChanged(fb.auth, cb);
+export const signIn = (email, pw) => fb.au.signInWithEmailAndPassword(fb.auth, email, pw);
+export const signUp = (email, pw) => fb.au.createUserWithEmailAndPassword(fb.auth, email, pw);
+export const reset = email => fb.au.sendPasswordResetEmail(fb.auth, email);
+export const google = () => fb.au.signInWithPopup(fb.auth, new fb.au.GoogleAuthProvider());
+export const logOut = () => fb.au.signOut(fb.auth);
+
+// Every planner section is one document under users/{uid}/planner/{key}.
+export const listen = (uid, next, error) =>
+  fb.fs.onSnapshot(fb.fs.collection(fb.db, 'users', uid, 'planner'), { includeMetadataChanges: true }, next, error);
+
+export const write = (uid, key, data) =>
+  fb.fs.setDoc(fb.fs.doc(fb.db, 'users', uid, 'planner', key), data);

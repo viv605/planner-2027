@@ -1,0 +1,66 @@
+# 2027 planner
+
+A planner app for 2027 that works in a browser on your computer and installs on an iPhone like a normal app. Everything syncs between devices through your own free Firebase account.
+
+**What's in it:**
+- **Today:** timeline with a "now / next" card, focus timer, habits, due soon
+- **Week:** timetable you can drag blocks around on, top 3, week review
+- **Month:** calendar plus a monthly habit grid
+- **Year:** heatmap of the whole year, 3 big goals
+- **To do:** homework and to-dos with due dates, plus countdowns
+- **Timetable:** repeating classes, Week A/B, holidays
+- **Covers:** gingham, polka dots, stripes, spots, icy blue, grape jelly
+
+It's plain HTML, CSS and JavaScript with no build step. GitHub Pages hosts it for free.
+
+## Setup
+
+### 1. Firebase (about 5 minutes, free)
+1. Go to <https://console.firebase.google.com>, then **Create a project**. Name it something like `planner-2027`. You can turn Google Analytics off.
+2. On the project home page, click the **Web** button (`</>`) to add a web app. Name it `planner`. Skip Firebase Hosting.
+3. Firebase shows a `firebaseConfig = { ... }` block. Copy those values into [`js/firebase-config.js`](js/firebase-config.js).
+4. Left menu: **Build → Authentication → Get started**.
+   - Turn on **Email/Password**.
+   - Optional: turn on **Google** too, for one-click sign-in on a computer.
+5. Still in Authentication, open **Settings → Authorized domains → Add domain**. Add `YOUR-GITHUB-NAME.github.io`.
+6. Left menu: **Build → Firestore Database → Create database**.
+   - Pick a location near you, e.g. `australia-southeast1` (Sydney).
+   - Start in **production mode**.
+7. In Firestore, open the **Rules** tab. Replace everything with the contents of [`firestore.rules`](firestore.rules), then click **Publish**. This makes sure only you can read and write your planner.
+
+The values in `firebase-config.js` are meant to be public. Your data is protected by the rules from step 7.
+
+### 2. GitHub Pages
+1. Push this folder to a GitHub repository.
+2. In the repository, open **Settings → Pages**.
+3. Under **Build and deployment**, choose **Deploy from a branch**, with branch `main` and folder `/ (root)`.
+4. After a minute the app is live at `https://YOUR-GITHUB-NAME.github.io/REPO-NAME/`.
+
+### 3. Install it on your iPhone
+1. Open the app's address in **Safari**. It has to be Safari.
+2. Tap the **Share** button, then **Add to Home Screen**, then **Add**.
+3. Open it from the home screen and sign in. It now runs full-screen with its own icon and works offline.
+
+On your computer, just bookmark the address and sign in with the same account.
+
+## Moving data from the Claude version
+1. In the Claude planner, tap **Copy my data** at the bottom of the page.
+2. In this app, tap **Import data** at the bottom, paste, and tap **Import**.
+
+## Run it locally
+```
+python -m http.server 8127
+```
+Then open <http://localhost:8127>. Until `firebase-config.js` is filled in, the app saves to the browser only.
+
+## Files
+| File | What it does |
+|---|---|
+| `index.html` | Page layout, sign-in screen, iPhone home-screen tags |
+| `css/app.css` | All styles, including the covers and the iPhone tab bar |
+| `js/app.js` | The planner itself |
+| `js/store.js` | Firebase sign-in and sync |
+| `js/firebase-config.js` | Your Firebase project's settings |
+| `sw.js` | Offline support |
+| `manifest.webmanifest`, `icons/` | App name and icons for the home screen |
+| `firestore.rules` | Database security rules to paste into Firebase |
