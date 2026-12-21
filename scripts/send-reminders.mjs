@@ -5,7 +5,7 @@
 // and this script records what it has sent in users/{uid}/push/sent.
 // Logs only counts: GitHub Actions logs of a public repo are public.
 import { initializeApp, applicationDefault } from 'firebase-admin/app';
-import { getFirestore, FieldValue, FieldPath } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import webpush from 'web-push';
 
 const PROJECT = process.env.FIREBASE_PROJECT || 'planner-2027-fkwgn';
@@ -102,8 +102,8 @@ for (const [uid, u] of groups) {
       snap.forEach(d => { docs[d.id] = d.data(); });
       if (Buffer.byteLength(JSON.stringify(docs)) > 900000) { console.error('a backup was too large and was skipped'); continue; }
       await db.doc(`users/${uid}/backups/${day}`).set({ at: now, n: snap.size, docs });
-      const all = await db.collection(`users/${uid}/backups`).orderBy(FieldPath.documentId(), 'desc').get();
-      for (const old of all.docs.slice(14)) await old.ref.delete();
+      const all = (await db.collection(`users/${uid}/backups`).select().get()).docs.sort((a, b) => (a.id < b.id ? 1 : -1));
+      for (const old of all.slice(14)) await old.ref.delete();
       backups++;
     }
     await db.doc(`users/${uid}/push/sent`).set({ bk: day }, { merge: true });
