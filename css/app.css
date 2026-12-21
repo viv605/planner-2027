@@ -363,3 +363,28 @@ dialog{overflow:auto;overscroll-behavior:contain}
 .rvp{font-weight:600}
 .bkl{display:grid;gap:2px;max-height:50vh;overflow:auto}
 .bkl .chk{font-weight:500}
+/* quick add, check-ins, search */
+.qa{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.qa input{flex:1 1 220px;min-height:48px;font-size:16px;border:2px solid var(--line);background:var(--card);border-radius:14px;padding:8px 14px;color:var(--ink)}
+.qa button{border:0;background:var(--c1);color:#fff;border-radius:14px;padding:8px 18px;min-height:48px;font-weight:600}
+.qap{flex-basis:100%;margin:0;min-height:1.4em}
+.ritual{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:2px solid var(--c1);border-radius:14px;padding:10px 14px;margin-bottom:16px;background:var(--tint)}
+.ritual span{flex:1 1 220px}
+.star{font-style:normal;color:var(--acc);margin-right:4px}
+.ckl{margin:4px 0 0;padding-left:20px}
+.ckl li{margin:2px 0}
+.ckh{margin:8px 0 0;font-weight:600;font-size:14px;color:var(--mut)}
+.ckin{width:100%;min-height:44px;border:2px solid var(--line);background:var(--bg);border-radius:12px;padding:8px 10px;font-size:16px;color:var(--ink)}
+.ckb .chk{font-weight:500}
+.mood.mr{position:relative;cursor:pointer}
+.mood.mr input{position:absolute;opacity:0;pointer-events:none}
+.mood.mr:has(input:checked){border-color:var(--m);background:color-mix(in srgb,var(--m) 20%,var(--card));color:var(--ink)}
+.mood.mr:has(input:focus-visible){outline:3px solid var(--acc);outline-offset:2px}
+.sinp{width:100%;min-height:48px;font-size:17px;border:2px solid var(--line);background:var(--bg);border-radius:12px;padding:8px 12px;color:var(--ink)}
+.sres{display:grid;max-height:55vh;overflow:auto}
+.sr{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 10px;text-align:left;border:0;border-bottom:1px solid var(--line);background:transparent;padding:8px 2px;min-height:48px;color:var(--ink)}
+.sr .st{grid-row:span 2;align-self:center;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;min-width:78px}
+.sr b{font-weight:600;overflow-wrap:anywhere}
+.sr small{color:var(--mut);font-size:13px}
+.sr mark{background:color-mix(in srgb,var(--acc) 30%,transparent);color:inherit;border-radius:3px}
+@media(max-width:700px){#srchb span{display:none}#srchb{padding:6px 12px}}

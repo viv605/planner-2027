@@ -72,6 +72,10 @@ for (const [uid, u] of groups) {
   for (const x of due) {
     sent.add(x.id);
     let body = x.body || '';
+    if (x.ck && x.day) { // morning plan / evening wrap-up: skip if it's already done
+      const m = (await db.doc(`users/${uid}/planner/m${String(x.day).slice(0, 7)}`).get()).data() || {};
+      if (m.ck?.[+String(x.day).slice(8)]?.[x.ck]) { skipped++; continue; }
+    }
     if (x.hab) {
       habitList ??= (await db.doc(`users/${uid}/planner/habits`).get()).data()?.list || [];
       const m = (await db.doc(`users/${uid}/planner/m${String(x.hab).slice(0, 7)}`).get()).data() || {};
