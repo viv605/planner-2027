@@ -67,7 +67,7 @@ function repOn(r,s){
  if(!isDate(r.from)||s<r.from||(isDate(r.until)&&s>r.until)||r.sk?.[s])return false;
  if(r.hol&&holOn(s))return false;
  if(r.f==='d')return true;
- if(r.f==='m')return +s.slice(8)===+r.from.slice(8);
+ if(r.f==='m'){const want=+r.from.slice(8),d=pd(s);return +s.slice(8)===Math.min(want,dim(d.getFullYear(),d.getMonth()))}
  const days=Array.isArray(r.days)&&r.days.length?r.days:[dow(r.from)];
  if(!days.includes(dow(s)))return false;
  const n=+r.n||1;return n<2||Math.round((pd(monday(s))-pd(monday(r.from)))/6048e5)%n===0;
@@ -78,7 +78,7 @@ const RP=[['','Doesn\'t repeat'],['d','Every day'],['wd','Every weekday (Mon–F
 const isWkdays=a=>Array.isArray(a)&&a.length===5&&[0,1,2,3,4].every(i=>a.includes(i));
 const rpKey=r=>!r?'':r.f==='d'?'d':r.f==='m'?'m':(+r.n||1)>1?'2w':isWkdays(r.days)?'wd':'w';
 function repSpec(rp,f,day){const days=[0,1,2,3,4,5,6].filter(k=>f['wd'+k]);return rp==='d'?{f:'d'}:rp==='m'?{f:'m'}:rp==='wd'?{f:'w',days:[0,1,2,3,4],n:1}:{f:'w',days:days.length?days:[dow(day)],n:rp==='2w'?2:1}}
-function repTxt(r){if(r.f==='d')return 'every day';if(r.f==='m')return `every month on the ${ordinal(+r.from.slice(8))}`;const n=+r.n||1;if(n<2&&isWkdays(r.days))return 'every weekday';const days=(Array.isArray(r.days)&&r.days.length?r.days:[dow(r.from)]).slice().sort((a,b)=>a-b);return `every ${n>1?'2 weeks':'week'} on ${days.map(i=>WD7[i]).join(', ')}`}
+function repTxt(r){if(r.f==='d')return 'every day';if(r.f==='m'){const n=+r.from.slice(8);return `every month on the ${ordinal(n)}${n>28?' (or the last day)':''}`}const n=+r.n||1;if(n<2&&isWkdays(r.days))return 'every weekday';const days=(Array.isArray(r.days)&&r.days.length?r.days:[dow(r.from)]).slice().sort((a,b)=>a-b);return `every ${n>1?'2 weeks':'week'} on ${days.map(i=>WD7[i]).join(', ')}`}
 const wdChecks=sel=>WD7.map((d,i)=>`<label class="wdl"><input type="checkbox" name="wd${i}"${sel.includes(i)?' checked':''}><span>${d}</span></label>`).join('');
 const TRP={d:'daily',w:'weekly','2w':'every 2 weeks',m:'monthly'};
 function nextDue(s,rp){if(rp==='d')return add(s,1);if(rp==='w')return add(s,7);if(rp==='2w')return add(s,14);if(rp==='m'){const d=pd(s),m=d.getMonth()+1,y=d.getFullYear()+Math.floor(m/12),mm=m%12;return ds(new Date(y,mm,Math.min(d.getDate(),dim(y,mm))))}return ''}
@@ -509,7 +509,11 @@ function go(v){
 const dlg=$('#dlg'),dform=$('#dform');let dsub=null,ddel=null,dext=null;
 function openDlg(html,onSave,onDel,saveL='Save',extra=null,delL='Delete'){
  dform.innerHTML=html+`<div class="acts">${onDel?`<button type="button" class="danger" data-x="del">${delL}</button>`:''}<button type="button" class="ghost" data-x="close">Cancel</button><button class="pri">${saveL}</button></div>`;
- dsub=onSave;ddel=onDel;dext=extra;syncWhen();dlg.showModal();dform.querySelector('input:not([type=checkbox]),select')?.focus();
+ dsub=onSave;ddel=onDel;dext=extra;syncWhen();
+ const af=dform.querySelector('[data-autofocus]'),h=dform.querySelector('h3');
+ if(!af&&h&&matchMedia('(pointer:coarse)').matches){h.tabIndex=-1;h.setAttribute('autofocus','')}
+ dlg.showModal();
+ if(af)af.focus();else if(!matchMedia('(pointer:coarse)').matches)dform.querySelector('input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea')?.focus();
 }
 function syncWhen(){dform.querySelectorAll('[data-when]').forEach(el=>{const[n,v]=el.dataset.when.split('=');el.hidden=!v.split('|').includes(dform.elements[n]?.value??'')})}
 dform.addEventListener('change',syncWhen);
@@ -830,14 +834,14 @@ function startUser(u){
  },err=>{clearTimeout(timer);mode='db';ready=true;slow=false;safeRender();toast(err?.code==='permission-denied'?'Can\'t open your planner: check the Firestore rules in the setup guide.':'Lost the connection to your planner. Changes will sync when you\'re back online.')});
 }
 let lastToday=today();
-document.addEventListener('visibilitychange',()=>{if(document.hidden){flushAll();return}if(today()!==lastToday){lastToday=today();st.day=clamp(today());if(ready)go(st.view)}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){flushAll();return}if(today()!==lastToday){const was=lastToday;lastToday=today();if(st.day===clamp(was))st.day=clamp(today());if(ready)go(st.view)}});
 
 async function boot(){
  const h=location.hash.slice(1);if(V[h])st.view=h;
  st.wk=monday(st.day);const d=pd(st.day);st.ym=[d.getFullYear(),d.getMonth()];
  if(ios&&!standalone){try{if(!localStorage.getItem('p27hint'))$('#hint').hidden=false}catch(e){}}
  render();
- setInterval(()=>{if(ready&&st.view==='day'&&!document.hidden)renderNow()},30000);
+ setInterval(()=>{if(!ready||document.hidden)return;if(today()!==lastToday){const was=lastToday;lastToday=today();if(st.day===clamp(was))st.day=clamp(today());go(st.view);return}if(st.view==='day')renderNow()},30000);
  if('serviceWorker' in navigator&&location.protocol!=='file:'){
   const had=!!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!dlg.open&&!document.activeElement?.matches('input,textarea,select')){flushAll();location.reload()}});
@@ -1123,7 +1127,7 @@ function searchHTML(q){
 }
 function goTo(g){const i=g.indexOf(':'),v=g.slice(0,i),a=g.slice(i+1);if(v==='day'&&isDate(a)){st.day=clamp(a);go('day')}else if(v==='week'&&isDate(a)){st.day=clamp(a);go('week')}else if(v==='month'){st.day=clamp(a+'-01');go('month')}else if(V[v])go(v)}
 Object.assign(ACT,{
- search:()=>openDlg(`<h3>Search</h3><input class="sinp" name="q" type="search" data-search autocomplete="off" enterkeyhint="search" placeholder="Search plans, to-dos, grades, notes…" aria-label="Search your planner"><div class="sres" id="sres" aria-live="polite">${searchHTML('')}</div>`,f=>{const r=searchRun(f.q||'');if(!r[0])return false;goTo(r[0].go)},null,'Open top result'),
+ search:()=>openDlg(`<h3>Search</h3><input class="sinp" name="q" type="search" data-search data-autofocus autocomplete="off" enterkeyhint="search" placeholder="Search plans, to-dos, grades, notes…" aria-label="Search your planner"><div class="sres" id="sres" aria-live="polite">${searchHTML('')}</div>`,f=>{const r=searchRun(f.q||'');if(!r[0])return false;goTo(r[0].go)},null,'Open top result'),
  ckam:()=>{if(!ready){toast('Still loading your planner, one moment…');return}ckAm()},
  ckpm:()=>{if(!ready){toast('Still loading your planner, one moment…');return}ckPm()},
  ckx:b=>{lsSet('p27ckx',today()+b.dataset.w);render()},

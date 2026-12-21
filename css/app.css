@@ -407,3 +407,4 @@ textarea.plain{font:16px/1.4 Outfit,system-ui,sans-serif}
 .blk.ghost{pointer-events:none;border-style:dashed;z-index:9;opacity:.9}
 .pln{color:var(--c1);font-weight:600}
 :root[data-theme=dark] .pln{color:var(--ink)}
+#dform h3:focus{outline:none}
