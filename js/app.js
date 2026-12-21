@@ -198,10 +198,11 @@ function grid(dates,one){
   for(const b of lay(blocks(s))){
    const a=Math.max(b.s,hs*60),z=Math.min(b.e,he*60);if(z<=a)continue;
    const top=(a-hs*60)/60*H,hh=Math.max(18,(z-a)/60*H-2),pos=`top:${top}px;height:${hh}px;left:calc(${b.l/b.n*100}% + 2px);width:calc(${100/b.n}% - 4px)`;
-   if(b.k==='c')h+=`<button class="blk cls" data-a="cls" data-c="${esc(b.cls)}" data-d="${s}" style="--b:${b.color};${pos}" aria-label="${esc(b.t)} class, ${fT(b.s)} to ${fT(b.e)}"><b>${esc(b.t)}</b><span>${fT(b.s)}${b.room?' · '+esc(b.room):''}</span></button>`;
-   else if(b.k==='t')h+=`<button class="blk rtn${b.done?' done':''}" data-a="rtgo" data-rt="${esc(b.rt)}" data-d="${s}" style="--b:${b.color};${pos}" aria-label="${esc(b.t)} routine, ${fT(b.s)}"><b>☰ ${esc(b.t)}</b><span>${fT(b.s)}–${fT(b.e)}</span></button>`;
-   else if(b.k==='r')h+=`<button class="blk rep${b.done?' done':''}" data-a="redit" data-r="${esc(b.r)}" data-d="${s}" style="--b:${b.color};${pos}" aria-label="${esc(b.t)}, repeats, ${fT(b.s)} to ${fT(b.e)}. Drag to change just this day."><b><i class="rp" aria-hidden="true">↻</i>${esc(b.t)}</b><span>${fT(b.s)}–${fT(b.e)}</span><span class="rz" aria-hidden="true"></span></button>`;
-   else h+=`<button class="blk${b.done?' done':''}" data-a="edit" data-d="${s}" data-i="${b.i}" style="--b:${b.color};${pos}" aria-label="${esc(b.t)}, ${fT(b.s)} to ${fT(b.e)}. Drag to move, drag the bottom edge to resize."><b>${esc(b.t)}</b><span>${fT(b.s)}–${fT(b.e)}</span><span class="rz" aria-hidden="true"></span></button>`;
+   const sz=z-a<=20?' sh xs':z-a<60?' sh':'';
+   if(b.k==='c')h+=`<button class="blk${sz} cls" data-a="cls" data-c="${esc(b.cls)}" data-d="${s}" style="--b:${b.color};${pos}" aria-label="${esc(b.t)} class, ${fT(b.s)} to ${fT(b.e)}"><b>${esc(b.t)}</b><span>${fT(b.s)}${b.room?' · '+esc(b.room):''}</span></button>`;
+   else if(b.k==='t')h+=`<button class="blk${sz} rtn${b.done?' done':''}" data-a="rtgo" data-rt="${esc(b.rt)}" data-d="${s}" style="--b:${b.color};${pos}" aria-label="${esc(b.t)} routine, ${fT(b.s)}"><b>☰ ${esc(b.t)}</b><span>${fT(b.s)}–${fT(b.e)}</span></button>`;
+   else if(b.k==='r')h+=`<button class="blk${sz} rep${b.done?' done':''}" data-a="redit" data-r="${esc(b.r)}" data-d="${s}" style="--b:${b.color};${pos}" aria-label="${esc(b.t)}, repeats, ${fT(b.s)} to ${fT(b.e)}. Drag to change just this day."><b><i class="rp" aria-hidden="true">↻</i>${esc(b.t)}</b><span>${fT(b.s)}–${fT(b.e)}</span><span class="rz" aria-hidden="true"></span></button>`;
+   else h+=`<button class="blk${sz}${b.done?' done':''}" data-a="edit" data-d="${s}" data-i="${b.i}" style="--b:${b.color};${pos}" aria-label="${esc(b.t)}, ${fT(b.s)} to ${fT(b.e)}. Drag to move, drag the bottom edge to resize."><b>${esc(b.t)}</b><span>${fT(b.s)}–${fT(b.e)}</span><span class="rz" aria-hidden="true"></span></button>`;
   }
   if(s===t&&now>=hs*60&&now<he*60)h+=`<div class="nowl" style="top:${(now-hs*60)/60*H}px"></div>`;
   h+='</div>';

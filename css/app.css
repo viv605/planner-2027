@@ -408,3 +408,12 @@ textarea.plain{font:16px/1.4 Outfit,system-ui,sans-serif}
 .pln{color:var(--c1);font-weight:600}
 :root[data-theme=dark] .pln{color:var(--ink)}
 #dform h3:focus{outline:none}
+/* short blocks (under an hour): one line, name then time */
+.blk.sh{flex-direction:row;align-items:center;gap:6px;padding:0 6px;line-height:1.15}
+.blk.sh b{flex:0 1 auto;min-width:0}
+.blk.sh>span:not(.rz){flex:0 1 auto;min-width:0;font-size:12px}
+.blk.sh .rz{height:7px}
+.blk.sh .rz::after{bottom:1px;width:14px;height:2px}
+.blk.xs{font-size:12px;padding:0 5px}
+.blk.xs>span:not(.rz){display:none}
+.blk.xs .rz::after{display:none}
