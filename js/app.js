@@ -250,10 +250,52 @@ function renderNow(){
 }
 
 const clsTabs=v=>`<div class="seg sp" role="group" aria-label="Classes pages"><button data-a="tab" data-v="timetable" aria-pressed="${v==='timetable'}">Timetable</button><button data-a="tab" data-v="grades" aria-pressed="${v==='grades'}">Grades</button></div>`;
+/* study time: per day and subject, the larger of focus-timer minutes and ticked-off timed plans with that subject */
+function studyBy(days){
+ const by={};
+ for(const s of days){const per={},at=(k,f,v)=>{(per[k]||(per[k]={f:0,p:0}))[f]+=v};
+  for(const e of fOn(s))at(clsOf(e.c)?e.c:'','f',+e.m||0);
+  for(const x of tasks(s))if(x.done&&clsOf(x.cls)&&tm(x.at)!=null)at(x.cls,'p',+x.dur||60);
+  for(const r of occ(s))if(repDone(r,s)&&clsOf(r.cls)&&tm(r.at)!=null)at(r.cls,'p',+r.dur||60);
+  for(const[k,v]of Object.entries(per))by[k]=(by[k]||0)+Math.max(v.f,v.p)}
+ return by;
+}
+const weekDays=s=>[...Array(7)].map((_,i)=>add(monday(s),i));
+function studyRows(by,other){
+ const rows=classes().filter(c=>+c.sg||by[c.id]).map(c=>{const m=by[c.id]||0,g=+c.sg||0,p=g?Math.min(100,Math.round(m/g*100)):0;
+  return `<div class="sgr" style="--b:${col(c.color)}"><div class="row"><span class="pill">${esc(c.name)}</span><span class="muted">${durTxt(m)}${g?` of ${durTxt(g)}`:''}${g&&m>=g?' ✓':''}</span></div>${g?`<div class="bar"><i style="width:${p}%;background:var(--b)"></i></div>`:''}</div>`});
+ if(other&&by[''])rows.push(`<div class="sgr" style="--b:#6b6f86"><div class="row"><span class="pill">No subject</span><span class="muted">${durTxt(by[''])}</span></div></div>`);
+ return rows.join('');
+}
 function focusCard(days){
- const fd=days.map(fMin),ft=fd.reduce((a,b)=>a+b,0),mx=Math.max(30,...fd),by={};
- for(const s of days)for(const e of fOn(s)){const k=clsOf(e.c)?e.c:'';by[k]=(by[k]||0)+(+e.m||0)}
- return `<section class="card"><h3>Focus this week</h3>${ft?`<p class="muted">${durTxt(ft)} in total</p><div class="fdays" aria-hidden="true">${days.map((s,i)=>`<div><span class="fb"><i style="height:${Math.round(fd[i]/mx*100)}%"></i></span><span>${WD7[dow(s)].slice(0,2)}</span></div>`).join('')}</div>${Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([k,m])=>{const c=clsOf(k);return `<div class="row fsub"><span class="pill" style="--b:${c?col(c.color):'#6b6f86'}">${esc(c?.name||'No subject')}</span><b>${durTxt(m)}</b></div>`}).join('')}`:'<p class="empty">Use the focus timer on the Today page and your study time shows up here, split by subject.</p>'}</section>`;
+ const by=studyBy(days),dt=days.map(s=>Object.values(studyBy([s])).reduce((a,b)=>a+b,0)),ft=dt.reduce((a,b)=>a+b,0),mx=Math.max(30,...dt),goals=classes().some(c=>+c.sg);
+ return `<section class="card"><h3>Study this week</h3>${ft?`<p class="muted">${durTxt(ft)} in total</p><div class="fdays" aria-hidden="true">${days.map((s,i)=>`<div><span class="fb"><i style="height:${Math.round(dt[i]/mx*100)}%"></i></span><span>${WD7[dow(s)].slice(0,2)}</span></div>`).join('')}</div>`:'<p class="empty">Use the focus timer, or tick off timed plans that have a subject, and your study time shows up here.</p>'}${studyRows(by,true)}${classes().length?`<button class="ghost" data-a="sgoals" style="margin-top:12px">${goals?'Change weekly goals':'Set weekly study goals'}</button>`:''}</section>`;
+}
+
+/* revision planner: a countdown with rev:{n,len,from}, plus one-off sessions tagged ex:<countdown id> */
+function revDays(from,exam,n){const D=Math.round((pd(exam)-pd(from))/864e5);if(D<1)return [];n=Math.min(n,D);const out=[];for(let k=1;k<=n;k++)out.push(add(from,Math.ceil(D*k/n)-1));return [...new Set(out)]}
+function freeSlot(s,pref,len){const busy=blocks(s).map(b=>[b.s,b.e]),lo=Math.max(HS()*60,6*60),hi=Math.min(HE()*60,23*60),ok=t=>t>=lo&&t+len<=hi&&!busy.some(([a,b])=>t<b&&a<t+len);for(let t=pref;t+len<=hi;t+=15)if(ok(t))return t;for(let t=pref-15;t>=lo;t-=15)if(ok(t))return t;return null}
+const rangeKeys=(a,b)=>{const ks=new Set();for(let s=a;s<=b;s=add(s,1))ks.add(wk(s));return [...ks]};
+function multiUndo(keys,msg,fn){const prev={};for(const k of keys)prev[k]=docs[k]?structuredClone(docs[k]):null;fn();toast(msg,()=>{for(const k of keys){docs[k]=prev[k]??(k==='cd'?{list:[]}:{days:{},top:[]});dirty.add(k);flush(k)}render()})}
+function revCount(x){let n=0,d=0;if(!x.rev||!isDate(x.rev.from))return {n,d};for(let s=x.rev.from;s<x.date&&s<=MAX;s=add(s,1))for(const i of tasks(s))if(i.ex===x.id){n++;if(i.done)d++}return {n,d}}
+function revStrip(x,keepDone){const to=add(x.date,-1);let n=0;for(const k of rangeKeys(x.rev?.from||today(),to))if(docs[k]?.days)mutate(k,{days:{},top:[]},d=>{for(const s of Object.keys(d.days||{})){const a=d.days[s];d.days[s]=a.filter(i=>i.ex!==x.id||(keepDone&&i.done));n+=a.length-d.days[s].length}},false);return n}
+function revDlg(){
+ const T=clamp(today());
+ openDlg(`<h3>Plan revision</h3>
+ <label class="fld">Exam or SAC<input name="t" required maxlength="60" placeholder="e.g. Methods SAC 2"></label>
+ <div class="two"><label class="fld">Subject<select name="cls">${clsOpts('')}</select></label><label class="fld">Date<input type="date" name="date" required min="${add(T,1)}" max="${MAX}"></label></div>
+ <div class="two"><label class="fld">Study sessions<select name="n">${[2,3,4,5,6,8,10,12].map(n=>`<option value="${n}"${n===4?' selected':''}>${n} sessions</option>`).join('')}</select></label><label class="fld">Each session<select name="len">${[30,45,60,90].map(m=>`<option value="${m}"${m===45?' selected':''}>${durL(m)}</option>`).join('')}</select></label></div>
+ <div class="two"><label class="fld">Start revising<input type="date" name="from" min="${T}" max="${MAX}" value="${T}"></label><label class="fld">Best time<input type="time" name="at" step="900" value="16:30"></label></div>
+ <p class="muted" style="margin:0">Sessions are spread out up to the day before, at your best time or the nearest free time. It also adds a countdown. You can drag any session to a better spot.</p>`,
+ f=>{
+  const t=(f.t||'').trim(),date=f.date,from=isDate(f.from)?f.from:T,len=+f.len||45,pref=tm(f.at)??16*60+30;
+  if(!t||!isDate(date))return false;if(date<=from){toast('The exam needs to be after the day you start revising');return false}
+  const days=revDays(from,date,+f.n||4),id=uid(),keys=['cd',...rangeKeys(from,add(date,-1))];
+  multiUndo(keys,`Planned ${days.length} study session${days.length===1?'':'s'} for ${t}`,()=>{
+   mutate('cd',{list:[]},d=>{d.list.push({id,t,date,cls:f.cls||'',rev:{n:days.length,len,from}})},false);
+   days.forEach((s,k)=>{const at=freeSlot(s,pref,len),item={t:`Revise for ${t} (${k+1}/${days.length})`,done:false,ex:id};if(at!=null){item.at=hm(at);item.dur=len}if(f.cls)item.cls=f.cls;addItem(s,item)});
+  });
+ },null,'Plan sessions');
 }
 const V={
 day(){
@@ -283,6 +325,7 @@ day(){
    <form class="add" data-f="hab"><input id="habin" name="t" maxlength="60" placeholder="Your own habit" aria-label="New habit"><button>Add</button></form>`:'<p class="muted">10 habits is the limit. Fewer is easier to keep.</p>'}
   </details>
  </section>
+ ${s===T&&classes().some(c=>+c.sg)?`<section class="card og"><h3>Study this week</h3>${studyRows(studyBy(weekDays(T)),false)}<button class="ghost" data-a="sgoals" style="margin-top:10px">Change goals</button></section>`:''}
  <section class="card od"><h3>Due soon</h3>${due.length?due.map(x=>todoRow(x,true)).join(''):'<p class="empty">Nothing due in the next 3 days.</p>'}<button class="ghost" data-a="tab" data-v="todo" style="margin-top:10px">All to-dos</button></section>
  <section class="card oa"><h3>Anytime today</h3>${any.length||ra.length?taskList(s,any)+repRows(s,ra):'<p class="empty">Things to do today that don\'t need a time.</p>'}
   <form class="add" data-f="task" data-d="${s}"><input id="taskin" name="t" maxlength="120" placeholder="Add a task" aria-label="New task"><input type="time" name="at" step="900" aria-label="Time (optional)" title="Time (optional)"><button>Add</button></form>
@@ -366,7 +409,8 @@ todo(){
  const G=[['Overdue',x=>x.due&&x.due<T],['Today',x=>x.due===T],['This week',x=>x.due>T&&x.due<=wEnd],['Next week',x=>x.due>wEnd&&x.due<=add(wEnd,7)],['Later',x=>x.due>add(wEnd,7)],['No date yet',x=>!x.due]];
  const up=cds().filter(x=>isDate(x.date)).sort((a,b)=>a.date<b.date?-1:1),past=up.filter(x=>x.date<T),fut=up.filter(x=>x.date>=T);
  return `<div class="head"><h2>To do</h2><p>Homework, assignments and anything with a due date, with your countdowns on top.</p></div>
- <section><div class="cdg">${fut.map(x=>{const n=daysTo(x.date),c=clsOf(x.cls);return `<section class="card cdk" style="--b:${c?col(c.color):'var(--c1)'}"><div class="row"><span class="big">${n}</span><span>${n===0?'today!':n===1?'day to go':'days to go'}</span><button class="x" data-a="cddel" data-id="${esc(x.id)}" aria-label="Delete countdown ${esc(x.t)}">×</button></div><p class="t2">${esc(x.t)}</p><p>${fD(x.date)}${c?' · '+esc(c.name):''}</p></section>`}).join('')}
+ <section><div class="cdg">${fut.map(x=>{const n=daysTo(x.date),c=clsOf(x.cls);return `<section class="card cdk" style="--b:${c?col(c.color):'var(--c1)'}"><div class="row"><span class="big">${n}</span><span>${n===0?'today!':n===1?'day to go':'days to go'}</span><button class="x" data-a="cddel" data-id="${esc(x.id)}" aria-label="Delete countdown ${esc(x.t)}">×</button></div><p class="t2">${esc(x.t)}</p><p>${fD(x.date)}${c?' · '+esc(c.name):''}</p>${x.rev?(()=>{const r=revCount(x);return r.n?`<p class="rvp">${r.d}/${r.n} study sessions done</p><button class="ghost" data-a="revrm" data-id="${esc(x.id)}">Remove unfinished sessions</button>`:''})():''}</section>`}).join('')}
+ <section class="card"><h3>Plan revision</h3><p class="muted">For an exam or SAC. It adds a countdown and spreads study sessions over the days before it.</p><button class="pri" data-a="revnew">Plan an exam or SAC</button></section>
  <section class="card"><h3>New countdown</h3><p class="muted">Exams, trips, birthdays, the last day of term.</p><form class="add" data-f="cd"><input id="cdin" name="t" maxlength="60" placeholder="e.g. Maths exam" aria-label="Countdown name"><input type="date" name="date" min="${clamp(T)}" max="${MAX}" aria-label="Date"><select name="cls" aria-label="Subject">${clsOpts('')}</select><button>Add</button></form></section></div>
  ${past.length?`<p class="muted">Past: ${past.map(x=>esc(x.t)).join(', ')} <button class="ghost" data-a="cdclear">Clear past countdowns</button></p>`:''}</section>
  <section class="sec"><h2>To-dos</h2>
@@ -462,8 +506,9 @@ function openDlg(html,onSave,onDel,saveL='Save',extra=null,delL='Delete'){
 }
 function syncWhen(){dform.querySelectorAll('[data-when]').forEach(el=>{const[n,v]=el.dataset.when.split('=');el.hidden=!v.split('|').includes(dform.elements[n]?.value??'')})}
 dform.addEventListener('change',syncWhen);
+dform.addEventListener('change',e=>{const i=e.target;if(i.matches?.('[data-impf]')&&i.files?.[0])i.files[0].text().then(t=>{dform.elements.j.value=t}).catch(()=>toast('Couldn\'t read that file'))});
 dform.addEventListener('submit',e=>{e.preventDefault();const f=Object.fromEntries(new FormData(dform));if(!dsub||dsub(f)!==false)dlg.close()});
-dform.addEventListener('click',e=>{const x=e.target.closest('[data-x]')?.dataset.x;if(x&&dext?.[x]){const f=dext[x];dlg.close();f();return}if(x==='close')dlg.close();else if(x==='del'){dlg.close();ddel?.()}else if(x==='tt'){dlg.close();go('timetable')}else if(x==='exp'||x==='imp'||x==='out'){dlg.close();ACT[x]()}});
+dform.addEventListener('click',e=>{const x=e.target.closest('[data-x]')?.dataset.x;if(x&&dext?.[x]){const f=dext[x];dlg.close();f();return}if(x==='close')dlg.close();else if(x==='del'){dlg.close();ddel?.()}else if(x==='tt'){dlg.close();go('timetable')}else if(['exp','imp','out','bk','dl'].includes(x)){dlg.close();ACT[x]()}});
 dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close()});
 dlg.addEventListener('close',()=>{if(pending){pending=false;render()}});
 function itemDlg(s,i,pre={},rId=null){
@@ -490,7 +535,7 @@ function itemDlg(s,i,pre={},rId=null){
    if(x)mutate(wk(s),{days:{}},d=>{d.days?.[s]?.splice(i,1)},false);
    mutate('rep',{list:[]},d=>{d.list.push(nr)});toast('Repeats '+repTxt(nr));return;
   }
-  const item={...base,done:!!f.done};
+  const item={...base,done:!!f.done};if(x?.ex)item.ex=x.ex;
   if(r){mutate('rep',{list:[]},d=>{const y=d.list.find(z=>z.id===r.id);if(!y)return;if(s<=y.from)d.list=d.list.filter(z=>z.id!==r.id);else y.until=add(s,-1)},false);addItem(s,item);toast(`Stopped repeating. Kept it on ${fD(s)}.`);return}
   if(x)moveItem(s,i,nd,item);else addItem(nd,item);
  },
@@ -582,7 +627,13 @@ const ACT={
  tstep:b=>mutate('todo',{list:[]},d=>{const s=findTodo(d,b.dataset.id)?.steps?.[+b.dataset.j];if(s)s.done=!s.done}),
  tsdel:b=>mutate('todo',{list:[]},d=>{findTodo(d,b.dataset.id)?.steps?.splice(+b.dataset.j,1)}),
  tclear:()=>withUndo('todo','Cleared done to-dos',d=>{d.list=d.list.filter(z=>!z.done)},{list:[]}),
- cddel:b=>withUndo('cd','Countdown deleted',d=>{d.list=d.list.filter(z=>z.id!==b.dataset.id)},{list:[]}),
+ cddel:b=>{const x=cds().find(z=>z.id===b.dataset.id);if(!x)return;if(!x.rev){withUndo('cd','Countdown deleted',d=>{d.list=d.list.filter(z=>z.id!==x.id)},{list:[]});return}
+  multiUndo(['cd',...rangeKeys(x.rev.from,add(x.date,-1))],'Deleted the countdown and its unfinished study sessions',()=>{revStrip(x,true);mutate('cd',{list:[]},d=>{d.list=d.list.filter(z=>z.id!==x.id)})})},
+ revnew:()=>{if(!ready){toast('Still loading your planner, one moment…');return}revDlg()},
+ revrm:b=>{const x=cds().find(z=>z.id===b.dataset.id);if(!x?.rev)return;multiUndo(rangeKeys(x.rev.from,add(x.date,-1)),'Removed the unfinished study sessions',()=>{revStrip(x,true);render()})},
+ sgoals:()=>{const cl=classes();if(!cl.length){toast('Add your classes on the Timetable page first');return}
+  openDlg(`<h3>Weekly study goals</h3><p class="muted" style="margin:0">Hours a week you want to study each subject outside class. Time counts from the focus timer and from ticked-off timed plans with that subject, like revision sessions.</p>${cl.map(c=>`<label class="fld">${esc(c.name)}<select name="sg_${esc(c.id)}">${[0,1,1.5,2,2.5,3,4,5,6,7,8,10,12].map(h=>`<option value="${h*60}"${h*60===(+c.sg||0)?' selected':''}>${h?h+(h===1?' hour':' hours')+' a week':'No goal'}</option>`).join('')}</select></label>`).join('')}`,
+  f=>{mutate('tt',{},d=>{for(const c of d.classes||[]){const v=+f['sg_'+c.id]||0;if(v)c.sg=v;else delete c.sg}})},null,'Save')},
  cdclear:()=>withUndo('cd','Cleared past countdowns',d=>{const T=today();d.list=d.list.filter(z=>z.date>=T)},{list:[]}),
  csubj:b=>addClass(b.dataset.t,''),
  ccol:b=>mutate('tt',{},d=>{const c=d.classes?.find(x=>x.id===b.dataset.id);if(c)c.color=CLS[(CLS.indexOf(c.color)+1)%CLS.length]}),
@@ -732,7 +783,7 @@ function importJSON(text){
 }
 Object.assign(ACT,{
  exp:async()=>{const j=dataJSON();try{await navigator.clipboard.writeText(j);toast('Copied your planner data. Paste it somewhere safe as a backup.')}catch(e){openDlg(`<h3>Your data</h3><p class="muted" style="margin:0">Select all of this text and copy it.</p><textarea rows="8" readonly>${esc(j)}</textarea>`,()=>{},null,'Done')}},
- imp:()=>{if(!ready){toast('Still loading your planner, one moment…');return}openDlg(`<h3>Import data</h3><p class="muted" style="margin:0">Paste the text from "Copy my data" in your Claude planner or another device. Anything with the same dates or lists gets replaced.</p><textarea name="j" rows="8" required placeholder="Paste here"></textarea>`,f=>{const n=importJSON(f.j||'');if(n<0){toast('That text isn\'t planner data');return false}render();toast(`Imported ${n} section${n===1?'':'s'} of your planner`)},null,'Import')},
+ imp:()=>{if(!ready){toast('Still loading your planner, one moment…');return}openDlg(`<h3>Import data</h3><p class="muted" style="margin:0">Choose a backup file, or paste the text from "Copy my data" in your Claude planner or another device. Anything with the same dates or lists gets replaced.</p><label class="fld">Backup file<input type="file" accept=".json,application/json,text/plain" data-impf></label><textarea name="j" rows="6" required placeholder="Or paste here"></textarea>`,f=>{const n=importJSON(f.j||'');if(n<0){toast('That text isn\'t planner data');return false}render();toast(`Imported ${n} section${n===1?'':'s'} of your planner`)},null,'Import')},
  out:()=>{flushAll();store.logOut()},
  hintx:()=>{$('#hint').hidden=true;try{localStorage.setItem('p27hint','1')}catch(e){}}
 });
@@ -859,7 +910,7 @@ ACT.settings=async()=>{
   <label class="chk"><input type="checkbox" name="badge"${S().badge===false?'':' checked'}> Show what's left today as a number on the app icon</label></section>
  <section class="sset"><h4>Cover</h4><div class="swr" role="radiogroup" aria-label="Cover">${COVERS.map(([k,l,c])=>`<label class="swl"><input type="radio" name="cover" value="${k}"${k===cov?' checked':''}><span class="sw" style="--s:${c}"></span><span>${l}</span></label>`).join('')}</div></section>
  <section class="sset"><h4>Day hours</h4><div class="two"><label class="fld">Day starts${opt('hs',[4,5,6,7,8,9,10,11,12].map(v=>[v,fT(v*60)]),HS())}</label><label class="fld">Day ends${opt('he',[14,15,16,17,18,19,20,21,22,23,24].map(v=>[v,v===24?'Midnight':fT(v*60)]),HE())}</label></div><p class="muted" style="margin:0">The hours your Today and Week timelines show.</p></section>
- <section class="sset"><h4>Your data</h4><p class="muted" style="margin:0">Copy your whole planner as text for a backup, or paste data from the Claude planner or another device.</p><div class="row"><button type="button" class="ghost" data-x="exp">Copy my data</button><button type="button" class="ghost" data-x="imp">Import data</button></div></section>
+ <section class="sset"><h4>Your data</h4><p class="muted" style="margin:0">${db?'Your planner is backed up automatically once a day, and the last 14 backups are kept.':'Sign in to get automatic daily backups.'} You can also save a backup file, or bring data in from a file or the Claude planner.</p><div class="row">${db?'<button type="button" class="ghost" data-x="bk">Restore a backup</button>':''}<button type="button" class="ghost" data-x="dl">Download a backup file</button><button type="button" class="ghost" data-x="imp">Import data</button></div></section>
  <section class="sset"><h4>Account</h4>${db?`<p style="margin:0">Signed in as <b>${esc(email)}</b>. Your planner syncs between your phone and computer.</p><button type="button" class="ghost" data-x="out">Sign out</button>`:`<p style="margin:0">Not signed in, so this planner only saves in this browser.</p>`}</section>`,
  f=>{
   const rem={cls:+f.cls||0,hw:+f.hw||0,cd:+f.cd||0,hab:+f.hab||0},want=!!f.on;
@@ -886,3 +937,23 @@ function badge(){
  const n=S().badge===false?0:todos().filter(x=>!x.done&&x.due&&x.due<=T).length+tasks(T).filter(x=>!x.done).length+occ(T).filter(r=>!repDone(r,T)).length;
  (n?navigator.setAppBadge(n):navigator.clearAppBadge()).catch(()=>{});
 }
+
+/* backups: the reminder sender copies users/{uid}/planner into users/{uid}/backups/{date} once a day */
+const bkApi={list:uid=>store.listBackups(uid),save:(uid,id,data)=>store.saveBackup(uid,id,data)};
+const bkName=b=>`${fD(b.id.slice(0,10))}${/before/.test(b.id)?`, just before a restore at ${fT(+b.id.slice(-4,-2)*60+ +b.id.slice(-2))}`:''} · ${b.n||Object.keys(b.docs||{}).length} sections`;
+async function restoreBk(b){
+ const cur={};for(const k of Object.keys(docs))if(KEY.test(k))cur[k]=docs[k];const d=new Date();
+ try{await bkApi.save(me,`${today()}-before-restore-${pad(d.getHours())}${pad(d.getMinutes())}`,{at:Date.now(),docs:cur,n:Object.keys(cur).length})}catch(e){toast('Couldn\'t save your planner as it is now, so nothing was changed. Check your connection.');return}
+ let n=0;for(const[k,v]of Object.entries(b.docs||{}))if(KEY.test(k)&&v&&typeof v==='object'&&!Array.isArray(v)){docs[k]=structuredClone(v);dirty.add(k);flush(k);n++}
+ render();toast(`Restored ${n} sections from ${fD(b.id.slice(0,10))}`);
+}
+Object.assign(ACT,{
+ bk:async()=>{
+  if(mode!=='db'||!me){toast('Sign in to use backups');return}
+  let l=[];try{l=await bkApi.list(me)}catch(e){toast('Couldn\'t load your backups. Check your connection.');return}
+  if(!l.length){toast('No backups yet. The first one is made within a day.');return}
+  openDlg(`<h3>Restore a backup</h3><p class="muted" style="margin:0">Pick a day to go back to. Your planner as it is right now is saved as a backup first, so you can switch back. Anything added since that day stays.</p><div class="bkl">${l.map((b,i)=>`<label class="chk"><input type="radio" name="b" value="${esc(b.id)}"${i?'':' checked'}> ${esc(bkName(b))}</label>`).join('')}</div>`,
+   f=>{const b=l.find(x=>x.id===f.b);if(b)restoreBk(b)},null,'Restore');
+ },
+ dl:()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([dataJSON()],{type:'application/json'}));a.download=`planner-backup-${today()}.json`;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);toast('Saved a backup file to your downloads')},
+});

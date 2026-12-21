@@ -52,3 +52,13 @@ export const writePush = (uid, key, data, merge = false) =>
 
 export const removeSub = (uid, id) =>
   fb.fs.setDoc(fb.fs.doc(fb.db, 'users', uid, 'push', 'subs'), { [id]: fb.fs.deleteField() }, { merge: true });
+
+// Daily backups live under users/{uid}/backups/{YYYY-MM-DD}, made by scripts/send-reminders.mjs.
+export const listBackups = async uid => {
+  const s = await fb.fs.getDocs(fb.fs.query(fb.fs.collection(fb.db, 'users', uid, 'backups'),
+    fb.fs.orderBy(fb.fs.documentId(), 'desc'), fb.fs.limit(20)));
+  return s.docs.map(d => ({ id: d.id, ...d.data() }));
+};
+
+export const saveBackup = (uid, id, data) =>
+  fb.fs.setDoc(fb.fs.doc(fb.db, 'users', uid, 'backups', id), data);

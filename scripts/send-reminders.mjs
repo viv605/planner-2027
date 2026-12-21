@@ -5,7 +5,7 @@
 // and this script records what it has sent in users/{uid}/push/sent.
 // Logs only counts: GitHub Actions logs of a public repo are public.
 import { initializeApp, applicationDefault } from 'firebase-admin/app';
-import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue, FieldPath } from 'firebase-admin/firestore';
 import webpush from 'web-push';
 
 const PROJECT = process.env.FIREBASE_PROJECT || 'planner-2027-fkwgn';
@@ -87,7 +87,30 @@ for (const [uid, u] of groups) {
     await send(uid, subs, gone, payload);
   }
   const keep = [...sent].filter(id => items.some(x => x.id === id && x.at > now - KEEP));
-  await db.doc(`users/${uid}/push/sent`).set({ ids: keep, at: now });
+  await db.doc(`users/${uid}/push/sent`).set({ ids: keep, at: now }, { merge: true });
 }
 
+// Once a day (Sydney time) copy each person's planner into users/{uid}/backups/{date}, keeping the newest 14.
+const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney' }).format(new Date(now));
+let backups = 0;
+for (const [uid, u] of groups) {
+  if (u.sent?.bk === day) continue;
+  try {
+    const snap = await db.collection(`users/${uid}/planner`).get();
+    if (!snap.empty) {
+      const docs = {};
+      snap.forEach(d => { docs[d.id] = d.data(); });
+      if (Buffer.byteLength(JSON.stringify(docs)) > 900000) { console.error('a backup was too large and was skipped'); continue; }
+      await db.doc(`users/${uid}/backups/${day}`).set({ at: now, n: snap.size, docs });
+      const all = await db.collection(`users/${uid}/backups`).orderBy(FieldPath.documentId(), 'desc').get();
+      for (const old of all.docs.slice(14)) await old.ref.delete();
+      backups++;
+    }
+    await db.doc(`users/${uid}/push/sent`).set({ bk: day }, { merge: true });
+  } catch (e) {
+    console.error('backup failed:', e.code || e.message);
+  }
+}
+
+console.log(`${TEST ? 'TEST: ' : ''}backups made: ${backups}`);
 console.log(`${TEST ? 'TEST: ' : ''}checked ${users} user(s) with ${devices} device(s): delivered ${delivered}, skipped ${skipped}, removed ${dropped} old device(s)`);

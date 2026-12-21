@@ -353,3 +353,13 @@ dialog{overflow:auto;overscroll-behavior:contain}
 .gr small{display:block;font-weight:400;font-size:13px;color:var(--mut)}
 .gr b{font-weight:500;color:var(--mut);font-size:14px}
 .gr em{font-style:normal;font-weight:700;min-width:48px;text-align:right}
+/* study goals, revision planner, backups */
+.sgr{margin-top:10px}
+.sgr .row{justify-content:space-between}
+.sgr .pill{border-color:var(--b);background:color-mix(in srgb,var(--b) 18%,var(--card))}
+.sgr .bar{display:block;width:100%;margin-top:5px;height:10px}
+@media(max-width:880px){.og{order:1}}
+.cdk .ghost{background:#fff;color:#1b1d2a;border-color:#fff;font-size:15px;align-self:flex-start}
+.rvp{font-weight:600}
+.bkl{display:grid;gap:2px;max-height:50vh;overflow:auto}
+.bkl .chk{font-weight:500}
