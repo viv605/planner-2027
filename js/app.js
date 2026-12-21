@@ -65,6 +65,7 @@ const fmtN=n=>Number.isInteger(+n)?String(+n):(+n).toFixed(1);
 const reps=()=>docs.rep?.list||[];
 function repOn(r,s){
  if(!isDate(r.from)||s<r.from||(isDate(r.until)&&s>r.until)||r.sk?.[s])return false;
+ if(r.hol&&holOn(s))return false;
  if(r.f==='d')return true;
  if(r.f==='m')return +s.slice(8)===+r.from.slice(8);
  const days=Array.isArray(r.days)&&r.days.length?r.days:[dow(r.from)];
@@ -93,7 +94,7 @@ const fMin=s=>fOn(s).reduce((a,e)=>a+(+e.m||0),0);
 /* saving */
 function mutate(k,def,fn,re=true){
  if(!ready){toast('Still loading your planner, one moment…');return}
- const d=structuredClone(docs[k]??def);fn(d);docs[k]=d;dirty.add(k);
+ const d=structuredClone(docs[k]??def);fn(d);docs[k]=d;dirty.add(k);tpm=null;
  clearTimeout(timers[k]);timers[k]=setTimeout(()=>flush(k),450);
  if(re)render();
  schedSoon();
@@ -164,7 +165,8 @@ function blocks(s){
  const out=[];
  if(!holOn(s)){const L=letter(s),dw=dow(s),ab=TT().ab;for(const sl of TT().slots||[]){if(sl.day!==dw)continue;if(ab&&sl.wk&&sl.wk!==L)continue;const c=clsOf(sl.cls);if(!c)continue;const a=tm(sl.start),b=tm(sl.end);if(a==null||b==null||b<=a)continue;out.push({k:'c',s:a,e:b,t:c.name,room:c.room||'',color:col(c.color),cls:c.id})}}
  tasks(s).forEach((x,i)=>{const a=tm(x.at);if(a==null)return;out.push({k:'i',s:a,e:a+(+x.dur||60),t:x.t,done:!!x.done,i,color:clsColor(x.cls)})});
- for(const r of occ(s)){const a=tm(r.at);if(a==null)continue;out.push({k:'r',s:a,e:a+(+r.dur||60),t:r.t,done:repDone(r,s),r:r.id,color:clsColor(r.cls)})}
+ for(const r of occ(s)){const a=tm(r.at);if(a==null)continue;out.push({k:'r',s:a,e:a+(+r.dur||60),t:r.t,done:repDone(r,s),r:r.id,color:clsColor(r.cls),q:!!r.quiet})}
+ for(const r of rtToday(s)){const a=tm(r.at);if(a==null||!(+r.dur))continue;const n=rtDone(r,s).length;out.push({k:'t',s:a,e:a+ +r.dur,t:r.name,done:r.items.length>0&&n>=r.items.length,rt:r.id,color:'var(--acc)'})}
  return out.sort((a,b)=>a.s-b.s||b.e-a.e);
 }
 function lay(items){
@@ -197,6 +199,7 @@ function grid(dates,one){
    const a=Math.max(b.s,hs*60),z=Math.min(b.e,he*60);if(z<=a)continue;
    const top=(a-hs*60)/60*H,hh=Math.max(18,(z-a)/60*H-2),pos=`top:${top}px;height:${hh}px;left:calc(${b.l/b.n*100}% + 2px);width:calc(${100/b.n}% - 4px)`;
    if(b.k==='c')h+=`<button class="blk cls" data-a="cls" data-c="${esc(b.cls)}" data-d="${s}" style="--b:${b.color};${pos}" aria-label="${esc(b.t)} class, ${fT(b.s)} to ${fT(b.e)}"><b>${esc(b.t)}</b><span>${fT(b.s)}${b.room?' · '+esc(b.room):''}</span></button>`;
+   else if(b.k==='t')h+=`<button class="blk rtn${b.done?' done':''}" data-a="rtgo" data-rt="${esc(b.rt)}" data-d="${s}" style="--b:${b.color};${pos}" aria-label="${esc(b.t)} routine, ${fT(b.s)}"><b>☰ ${esc(b.t)}</b><span>${fT(b.s)}–${fT(b.e)}</span></button>`;
    else if(b.k==='r')h+=`<button class="blk rep${b.done?' done':''}" data-a="redit" data-r="${esc(b.r)}" data-d="${s}" style="--b:${b.color};${pos}" aria-label="${esc(b.t)}, repeats, ${fT(b.s)} to ${fT(b.e)}. Drag to change just this day."><b><i class="rp" aria-hidden="true">↻</i>${esc(b.t)}</b><span>${fT(b.s)}–${fT(b.e)}</span><span class="rz" aria-hidden="true"></span></button>`;
    else h+=`<button class="blk${b.done?' done':''}" data-a="edit" data-d="${s}" data-i="${b.i}" style="--b:${b.color};${pos}" aria-label="${esc(b.t)}, ${fT(b.s)} to ${fT(b.e)}. Drag to move, drag the bottom edge to resize."><b>${esc(b.t)}</b><span>${fT(b.s)}–${fT(b.e)}</span><span class="rz" aria-hidden="true"></span></button>`;
   }
@@ -211,7 +214,7 @@ function repRows(s,list){return list.map(r=>{const dn=repDone(r,s),id=esc(r.id);
 function todoRow(x,brief){
  const c=clsOf(x.cls),sp=x.steps||[],sd=sp.filter(s=>s.done).length,T=today(),id=esc(x.id);
  return `<div class="todo${x.done?' done':''}"><button class="cb${x.done?' on':''}" data-a="tdone" data-id="${id}" aria-pressed="${!!x.done}" aria-label="Done: ${esc(x.t)}"></button><div class="tm"><button class="tt" data-a="tedit" data-id="${id}">${esc(x.t)}</button>
- <div class="meta">${c?`<span class="pill" style="--b:${col(c.color)}">${esc(c.name)}</span>`:''}${x.due?`<span class="${x.due<T&&!x.done?'late':''}">${x.due<T&&!x.done?'Overdue · ':'Due '}${rel(x.due)}</span>`:''}${sp.length?`<span>${sd}/${sp.length} steps</span>`:''}${TRP[x.rp]?`<span>↻ ${TRP[x.rp]}</span>`:''}</div>
+ <div class="meta">${c?`<span class="pill" style="--b:${col(c.color)}">${esc(c.name)}</span>`:''}${x.due?`<span class="${x.due<T&&!x.done?'late':''}">${x.due<T&&!x.done?'Overdue · ':'Due '}${rel(x.due)}</span>`:''}${sp.length?`<span>${sd}/${sp.length} steps</span>`:''}${TRP[x.rp]?`<span>↻ ${TRP[x.rp]}</span>`:''}${+x.est?`<span>~${durTxt(+x.est)}</span>`:''}${!x.done&&tdPlanMap()[x.id]?`<span class="pln">Planned ${relL(tdPlanMap()[x.id].s)}${tm(tdPlanMap()[x.id].at)!=null?' '+fT(tm(tdPlanMap()[x.id].at)):''}</span>`:''}</div>
  ${brief?'':`<details data-id="${id}"${openSteps.has(x.id)?' open':''}><summary>${sp.length?'Steps':'Add steps'}</summary>${sp.map((s,j)=>`<div class="task${s.done?' done':''}"><button class="cb${s.done?' on':''}" data-a="tstep" data-id="${id}" data-j="${j}" aria-pressed="${!!s.done}" aria-label="Done: ${esc(s.t)}"></button><span>${esc(s.t)}</span><button class="x" data-a="tsdel" data-id="${id}" data-j="${j}" aria-label="Remove step">×</button></div>`).join('')}<form class="add" data-f="tstep" data-id="${id}"><input id="ts-${id}" name="t" maxlength="100" placeholder="Add a step" aria-label="New step"><button>Add</button></form></details>`}</div>
  ${brief?'':`<button class="x" data-a="tdel2" data-id="${id}" aria-label="Delete ${esc(x.t)}">×</button>`}</div>`;
 }
@@ -314,7 +317,7 @@ day(){
  ${s===T?`<section class="nowc" id="now" aria-live="polite">${nowHTML()}</section>`:''}
  ${cdChips()}
  <div class="dayg">
- <section class="card tl"><h3>Your day</h3><p class="muted">Tap an empty time to add something. Drag a block to move it, or its bottom edge to change how long it is.</p>${grid([s],true)}</section>
+ <section class="card tl"><h3>Your day</h3><p class="muted">Tap an empty time to add something. Drag a block to move it, or its bottom edge to change how long it is.</p>${trayHTML(s)}${grid([s],true)}</section>
  <div class="side">
  <section class="card oh"><h3>Habits</h3>
   ${ns.length?`<div class="meter"><b>${done}/${ns.length}</b><span>done${s===T?' today':''}</span><div class="bar"><i style="width:${pct}%"></i></div></div>`:''}
@@ -328,6 +331,7 @@ day(){
   </details>
  </section>
  ${s===T&&classes().some(c=>+c.sg)?`<section class="card og"><h3>Study this week</h3>${studyRows(studyBy(weekDays(T)),false)}<button class="ghost" data-a="sgoals" style="margin-top:10px">Change goals</button></section>`:''}
+ ${rtCard(s)}
  <section class="card od"><h3>Due soon</h3>${due.length?due.map(x=>todoRow(x,true)).join(''):'<p class="empty">Nothing due in the next 3 days.</p>'}<button class="ghost" data-a="tab" data-v="todo" style="margin-top:10px">All to-dos</button></section>
  <section class="card oa"><h3>Anytime today</h3>${any.length||ra.length?taskList(s,any)+repRows(s,ra):'<p class="empty">Things to do today that don\'t need a time.</p>'}
   <form class="add" data-f="task" data-d="${s}"><input id="taskin" name="t" maxlength="120" placeholder="Add a task" aria-label="New task"><input type="time" name="at" step="900" aria-label="Time (optional)" title="Time (optional)"><button>Add</button></form>
@@ -341,7 +345,7 @@ week(){
  const due=todos().filter(x=>!x.done&&x.due&&x.due>=m&&x.due<=days[6]).sort((a,c)=>a.due<c.due?-1:1);
  return `<div class="row head"><div class="dn"><button class="nb" data-a="wprev" aria-label="Previous week">‹</button><div><h2>Week of ${range}</h2><p>${holWeek(m)?`${esc(holOn(m).name||'Holiday')} · `:L?`Week ${L} · `:''}Plan it, then tick it off day by day</p></div><button class="nb" data-a="wnext" aria-label="Next week">›</button></div>
  <div class="row sp"><div class="seg" role="group" aria-label="Layout"><button data-a="wm" data-m="grid" aria-pressed="${st.wm==='grid'}">Timetable</button><button data-a="wm" data-m="list" aria-pressed="${st.wm==='list'}">List</button></div><button class="pri" data-a="newitem">+ Add</button></div></div>
- ${st.wm==='grid'?grid(days):`<div class="week">${days.map(s=>{const d=pd(s),l=idx(s).sort((a,c)=>(a[0].at||'99')<(c[0].at||'99')?-1:1);return `<section class="card wd${s===T?' now':''}"><h3>${WD7[dow(s)]} <small>${MN[d.getMonth()].slice(0,3)} ${d.getDate()}</small></h3>
+ ${st.wm==='grid'?trayHTML(T>=m&&T<=days[6]?T:m)+grid(days):`<div class="week">${days.map(s=>{const d=pd(s),l=idx(s).sort((a,c)=>(a[0].at||'99')<(c[0].at||'99')?-1:1);return `<section class="card wd${s===T?' now':''}"><h3>${WD7[dow(s)]} <small>${MN[d.getMonth()].slice(0,3)} ${d.getDate()}</small></h3>
   ${h.length?`<div class="dots">${h.map(x=>`<i class="${isDone(x.id,s)?'on':''}" ${habOf(x)} title="${esc(x.name)}"></i>`).join('')}</div>`:''}
   ${taskList(s,l)}${repRows(s,occ(s))}
   <form class="add" data-f="task" data-d="${s}"><input id="wt-${s}" name="t" maxlength="120" placeholder="Add" aria-label="New task for ${WD[d.getDay()]}"><button>+</button></form></section>`}).join('')}</div>`}
@@ -471,7 +475,7 @@ grades(){
 }};
 
 function render(){
- lcache=new Map();scache=new Map();
+ lcache=new Map();scache=new Map();tpm=null;
  const cov=docs.settings?.cover||'gingham';document.documentElement.dataset.cover=cov;const tc=$('meta[name=theme-color]');if(tc)tc.content=getComputedStyle(document.documentElement).getPropertyValue('--c1').trim()||'#2f55d4';
  document.querySelectorAll('.covers .sw').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===cov));
  const nv=st.view==='grades'?'timetable':st.view;
@@ -525,6 +529,8 @@ function itemDlg(s,i,pre={},rId=null){
  <label class="fld">Repeat<select name="rp">${RP.map(([k,l])=>`<option value="${k}"${k===rk?' selected':''}>${l}</option>`).join('')}</select></label>
  <div class="wdays" data-when="rp=w|2w" role="group" aria-label="Repeat on these days">${wdChecks(wds)}</div>
  <label class="fld" data-when="rp=d|wd|w|2w|m">Stop repeating after (optional)<input type="date" name="until" min="${MIN}" max="${MAX}" value="${esc(r?.until||'')}"></label>
+ <label class="chk" data-when="rp=d|wd|w|2w|m"><input type="checkbox" name="hol"${r?.hol?' checked':''}> Skip it on holidays (set them on the Timetable page)</label>
+ <label class="chk" data-when="rp=d|wd|w|2w|m"><input type="checkbox" name="quiet"${r?.quiet?' checked':''}> No reminders for this one</label>
  <p class="muted" style="margin:0">Leave the time empty to keep it as an anytime task.</p>
  ${x?`<label class="chk"><input type="checkbox" name="done"${x.done?' checked':''}> Done</label>`:''}
  ${r?`<label class="chk"><input type="checkbox" name="done"${repDone(r,s)?' checked':''}> Done on ${fD(s)}</label><button type="button" class="ghost" data-x="rskip1">Skip just ${fD(s)}</button><p class="muted" style="margin:0">Changes here apply to every repeat. To change just one day, drag it on the timeline.</p>`:''}`,
@@ -533,12 +539,12 @@ function itemDlg(s,i,pre={},rId=null){
   if(tm(f.at)!=null){base.at=f.at;base.dur=+f.dur||60}if(f.cls)base.cls=f.cls;
   if(rp){
    const spec=repSpec(rp,f,nd),until=isDate(f.until)&&f.until>=nd?f.until:'';
-   if(r){mutate('rep',{list:[]},d=>{const y=d.list.find(z=>z.id===r.id);if(!y)return;for(const k of ['t','at','dur','cls','f','days','n'])delete y[k];Object.assign(y,base,spec,{from:nd,until});y.dn||(y.dn={});if(f.done)y.dn[s]=1;else delete y.dn[s]});return}
-   const nr={id:uid(),...base,...spec,from:nd,until,sk:{},dn:{}};
+   if(r){mutate('rep',{list:[]},d=>{const y=d.list.find(z=>z.id===r.id);if(!y)return;for(const k of ['t','at','dur','cls','f','days','n','hol','quiet'])delete y[k];Object.assign(y,base,spec,{from:nd,until});if(f.hol)y.hol=1;if(f.quiet)y.quiet=1;y.dn||(y.dn={});if(f.done)y.dn[s]=1;else delete y.dn[s]});return}
+   const nr={id:uid(),...base,...spec,from:nd,until,sk:{},dn:{}};if(f.hol)nr.hol=1;if(f.quiet)nr.quiet=1;
    if(x)mutate(wk(s),{days:{}},d=>{d.days?.[s]?.splice(i,1)},false);
    mutate('rep',{list:[]},d=>{d.list.push(nr)});toast('Repeats '+repTxt(nr));return;
   }
-  const item={...base,done:!!f.done};if(x?.ex)item.ex=x.ex;if(x?.star)item.star=1;
+  const item={...base,done:!!f.done};if(x?.ex)item.ex=x.ex;if(x?.star)item.star=1;if(x?.td)item.td=x.td;
   if(r){mutate('rep',{list:[]},d=>{const y=d.list.find(z=>z.id===r.id);if(!y)return;if(s<=y.from)d.list=d.list.filter(z=>z.id!==r.id);else y.until=add(s,-1)},false);addItem(s,item);toast(`Stopped repeating. Kept it on ${fD(s)}.`);return}
   if(x)moveItem(s,i,nd,item);else addItem(nd,item);
  },
@@ -561,8 +567,9 @@ function todoDlg(id){
  openDlg(`<h3>Edit to-do</h3><label class="fld">What<input name="t" required maxlength="120" value="${esc(x.t)}"></label>
  <div class="two"><label class="fld">Due<input type="date" name="due" min="${MIN}" max="${MAX}" value="${esc(x.due||'')}"></label><label class="fld">Subject<select name="cls">${clsOpts(x.cls)}</select></label></div>
  <label class="fld">Repeat<select name="rp">${[['','Doesn\'t repeat'],['d','Every day'],['w','Every week'],['2w','Every 2 weeks'],['m','Every month']].map(([k,l])=>`<option value="${k}"${k===(x.rp||'')?' selected':''}>${l}</option>`).join('')}</select></label>
- <p class="muted" style="margin:0">When you tick off a repeating to-do, the next one is added with a new due date. It needs a due date to repeat.</p>`,
- f=>{const t=(f.t||'').trim();if(!t)return false;mutate('todo',{list:[]},d=>{const y=d.list.find(z=>z.id===id);if(y){y.t=t;y.due=isDate(f.due)?f.due:'';y.cls=f.cls||'';if(TRP[f.rp])y.rp=f.rp;else delete y.rp}})},
+ <label class="fld">Takes about<select name="est">${[0,15,30,45,60,90,120,180].map(m=>`<option value="${m}"${m===(+x.est||0)?' selected':''}>${m?durL(m):'Not sure'}</option>`).join('')}</select></label>
+ <p class="muted" style="margin:0">When you tick off a repeating to-do, the next one is added with a new due date. It needs a due date to repeat. The time estimate is used when you plan it into your day.</p>`,
+ f=>{const t=(f.t||'').trim();if(!t)return false;mutate('todo',{list:[]},d=>{const y=d.list.find(z=>z.id===id);if(y){y.t=t;y.due=isDate(f.due)?f.due:'';y.cls=f.cls||'';if(TRP[f.rp])y.rp=f.rp;else delete y.rp;if(+f.est)y.est=+f.est;else delete y.est}})},
  ()=>withUndo('todo','To-do deleted',d=>{d.list=d.list.filter(z=>z.id!==id)},{list:[]}));
 }
 function habitDlg(id){
@@ -617,7 +624,7 @@ const ACT={
  newitem:()=>{const T=today();let s=st.view==='week'?(T>=st.wk&&T<=add(st.wk,6)?T:st.wk):st.day;itemDlg(clamp(s),null,{at:s===T?hm(Math.min(23*60,snap(nowMin()+30))):''})},
  edit:b=>itemDlg(b.dataset.d,+b.dataset.i),
  cls:b=>clsDlg(b.dataset.c,b.dataset.d),
- tdn:b=>mutate(wk(b.dataset.d),{days:{}},d=>{const x=d.days?.[b.dataset.d]?.[+b.dataset.i];if(x)x.done=!x.done}),
+ tdn:b=>{let td=null,dn=false;mutate(wk(b.dataset.d),{days:{}},d=>{const x=d.days?.[b.dataset.d]?.[+b.dataset.i];if(x){x.done=!x.done;td=x.td||null;dn=x.done}});if(td&&todos().some(z=>z.id===td&&!!z.done!==dn))mutate('todo',{list:[]},d=>{const z=findTodo(d,td);if(z)z.done=dn})},
  tdel:b=>withUndo(wk(b.dataset.d),'Task deleted',d=>{d.days?.[b.dataset.d]?.splice(+b.dataset.i,1)},{days:{}}),
  preset:b=>addHabit(b.dataset.t),
  delhab:b=>withUndo('habits','Habit removed',d=>{d.list=d.list.filter(x=>x.id!==b.dataset.h)},{list:[]}),
@@ -675,6 +682,7 @@ const ACT={
 function addClass(name,room){mutate('tt',{},d=>{d.classes||(d.classes=[]);const used=d.classes.map(c=>c.color);d.classes.push({id:uid(),name,room,color:CLS.find(c=>!used.includes(c))||CLS[d.classes.length%CLS.length]})})}
 
 document.addEventListener('click',e=>{
+ if(tNoClick&&e.target.closest('.tchip')){tNoClick=false;return}
  if(noClick){noClick=false;if(e.target.closest('.blk')){e.preventDefault();return}}
  const b=e.target.closest('[data-a]');
  if(b&&!b.disabled&&!dform.contains(b)){ACT[b.dataset.a]?.(b);return}
@@ -765,7 +773,7 @@ function endDrag(e,cancel){
 }
 document.addEventListener('pointerup',e=>endDrag(e,false));
 document.addEventListener('pointercancel',e=>endDrag(e,true));
-document.addEventListener('touchmove',e=>{if(drag?.active)e.preventDefault()},{passive:false});
+document.addEventListener('touchmove',e=>{if(drag?.active||tdrag?.active)e.preventDefault()},{passive:false});
 document.addEventListener('contextmenu',e=>{if(e.target.closest('.blk'))e.preventDefault()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&drag){const g=drag;endDrag({pointerId:g.id},true)}});
 
@@ -773,7 +781,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&drag){const g=drag;
 /* account, sync, import/export, install */
 const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-const KEY=/^(settings|habits|goals|tt|todo|cd|rep|grades|m\d{4}-\d{2}|w\d{4}-\d{2}-\d{2})$/;
+const KEY=/^(settings|habits|goals|tt|todo|cd|rep|grades|rt|m\d{4}-\d{2}|w\d{4}-\d{2}-\d{2})$/;
 function renderFoot(){
  const tools='<button class="lnk" data-a="settings">Settings</button><button class="lnk" data-a="exp">Copy my data</button><button class="lnk" data-a="imp">Import data</button>';
  $('#foot').innerHTML=mode==='db'
@@ -854,7 +862,7 @@ function buildSchedule(){
  for(let i=0;i<8;i++){const s=add(T,i);if(s>MAX)break;
   if(+p.am)out.push({id:'k'+s.replace(/-/g,'')+'a',at:atMs(s,+p.am*60),title:'Plan your day',body:'One minute to see what\'s on and pick your top 3.',ck:'am',day:s,url:'./#day'});
   if(+p.pm)out.push({id:'k'+s.replace(/-/g,'')+'p',at:atMs(s,+p.pm*60),title:'Wrap up today',body:'Tick off today, log your mood and set up tomorrow.',ck:'pm',day:s,url:'./#day'});
-  if(cls)for(const b of blocks(s)){if(b.k!=='c'&&b.done)continue;out.push({id:rid('b'+s+b.k+b.s+b.t),at:atMs(s,b.s-cls),title:`${b.t} at ${fT(b.s)}`,body:(b.k==='c'?'Class starts':'Starts')+` in ${cls} min`+(b.room?' · '+b.room:''),url:'./#day'})}
+  if(cls)for(const b of blocks(s)){if((b.k!=='c'&&b.done)||b.q)continue;out.push({id:rid('b'+s+b.k+b.s+b.t),at:atMs(s,b.s-cls),title:`${b.t} at ${fT(b.s)}`,body:(b.k==='c'?'Class starts':'Starts')+` in ${cls} min`+(b.room?' · '+b.room:''),url:'./#day'})}
   const hn=habits().filter(x=>need(x,s));
   if(hab&&hn.length)out.push({id:'h'+s.replace(/-/g,''),at:atMs(s,hab*60),title:'Habit check-in',body:'Tick off today\'s habits before bed.',hab:s,habs:hn.map(x=>x.id),url:'./#day'});
   for(const x of hn){const r=tm(x.rem);if(r==null)continue;const g=goalOf(x);out.push({id:rid('q'+x.id+s),at:atMs(s,r),title:x.name,body:g>1?`Goal today: ${g}${x.unit?' '+x.unit:''}`:'Time for this habit.',hab:s,hid:x.id,url:'./#day'})}
@@ -919,12 +927,13 @@ ACT.settings=async()=>{
   <p class="muted" style="margin:0">Reminders are sent about every 5 minutes, so one can arrive a few minutes early or late. Turn them on separately on each device you want them on.</p>
   <label class="chk"><input type="checkbox" name="badge"${S().badge===false?'':' checked'}> Show what's left today as a number on the app icon</label></section>
  <section class="sset"><h4>Cover</h4><div class="swr" role="radiogroup" aria-label="Cover">${COVERS.map(([k,l,c])=>`<label class="swl"><input type="radio" name="cover" value="${k}"${k===cov?' checked':''}><span class="sw" style="--s:${c}"></span><span>${l}</span></label>`).join('')}</div></section>
- <section class="sset"><h4>Day hours</h4><div class="two"><label class="fld">Day starts${opt('hs',[4,5,6,7,8,9,10,11,12].map(v=>[v,fT(v*60)]),HS())}</label><label class="fld">Day ends${opt('he',[14,15,16,17,18,19,20,21,22,23,24].map(v=>[v,v===24?'Midnight':fT(v*60)]),HE())}</label></div><p class="muted" style="margin:0">The hours your Today and Week timelines show.</p></section>
+ <section class="sset"><h4>Day hours</h4><div class="two"><label class="fld">Day starts${opt('hs',[4,5,6,7,8,9,10,11,12].map(v=>[v,fT(v*60)]),HS())}</label><label class="fld">Day ends${opt('he',[14,15,16,17,18,19,20,21,22,23,24].map(v=>[v,v===24?'Midnight':fT(v*60)]),HE())}</label></div><p class="muted" style="margin:0">The hours your Today and Week timelines show.</p>
+ <div class="two"><label class="fld">Free after school from${opt('fw',[900,930,960,990,1020,1050,1080].map(v=>[v,fT(v)]),+S().fw||960)}</label><label class="fld">Weekend plans from${opt('fe',[480,540,600,660,720].map(v=>[v,fT(v)]),+S().fe||600)}</label></div><p class="muted" style="margin:0">When you tap a to-do to plan it, it goes in the first free time after these.</p></section>
  <section class="sset"><h4>Your data</h4><p class="muted" style="margin:0">${db?'Your planner is backed up automatically once a day, and the last 14 backups are kept.':'Sign in to get automatic daily backups.'} You can also save a backup file, or bring data in from a file or the Claude planner.</p><div class="row">${db?'<button type="button" class="ghost" data-x="bk">Restore a backup</button>':''}<button type="button" class="ghost" data-x="dl">Download a backup file</button><button type="button" class="ghost" data-x="imp">Import data</button></div></section>
  <section class="sset"><h4>Account</h4>${db?`<p style="margin:0">Signed in as <b>${esc(email)}</b>. Your planner syncs between your phone and computer.</p><button type="button" class="ghost" data-x="out">Sign out</button>`:`<p style="margin:0">Not signed in, so this planner only saves in this browser.</p>`}</section>`,
  f=>{
   const rem={cls:+f.cls||0,hw:+f.hw||0,cd:+f.cd||0,hab:+f.hab||0,am:+f.am||0,pm:+f.pm||0},want=!!f.on;
-  mutate('settings',{},d=>{d.rem=rem;if(COVERS.some(c=>c[0]===f.cover))d.cover=f.cover;d.hs=+f.hs||7;d.he=+f.he||22;d.badge=!!f.badge});lastSched='';
+  mutate('settings',{},d=>{d.rem=rem;if(COVERS.some(c=>c[0]===f.cover))d.cover=f.cover;d.hs=+f.hs||7;d.he=+f.he||22;d.badge=!!f.badge;d.fw=+f.fw||960;d.fe=+f.fe||600});lastSched='';
   if(s.ok&&want&&!on)enablePush(s).then(ok=>{if(ok)toast('Reminders are on for this device')}).catch(()=>toast('Couldn\'t turn on reminders. Try again.'));
   else if(s.ok&&!want&&on)disablePush(s).then(()=>toast('Reminders are off for this device'));
   else toast('Settings saved');
@@ -1012,14 +1021,14 @@ function parseQuick(raw,ctx){
 function quickPreview(p){
  if(!p.t)return 'Add a few words about what it is.';
  const parts=[p.kind==='todo'?'To-do':p.rp?'Repeating plan':'Plan'];
- if(p.kind==='todo'){parts.push(p.date?'due '+rel(p.date):'no due date');if(p.rp&&TRP[p.rp])parts.push(TRP[p.rp])}
+ if(p.kind==='todo'){parts.push(p.date?'due '+rel(p.date):'no due date');if(p.dur)parts.push('takes about '+durTxt(p.dur));if(p.rp&&TRP[p.rp])parts.push(TRP[p.rp])}
  else{const day=p.date||today();if(p.rp){const spec=p.rp==='w'&&p.days?.length?{f:'w',days:p.days,n:1,from:day}:{...repSpec(p.rp,{},day),from:day};parts.push(repTxt(spec))}else parts.push(rel(day));parts.push(p.at!=null?`${fT(p.at)}–${fT(p.at+(p.dur||60))}`:'anytime')}
  const c=clsOf(p.cls);if(c)parts.push(c.name);
  return `→ ${parts.join(' · ')}: "${p.t}"`;
 }
 function quickAdd(text,ctx){
  const p=parseQuick(text,ctx);if(!p.t){toast('Add a few words about what it is.');return false}
- if(p.kind==='todo'){const x={id:uid(),t:p.t,due:p.date||'',cls:p.cls||'',done:false,steps:[]};if(TRP[p.rp]&&x.due)x.rp=p.rp;withUndo('todo',`Added to-do "${p.t}"${x.due?', due '+relL(x.due):''}`,d=>{d.list.push(x)},{list:[]});return true}
+ if(p.kind==='todo'){const x={id:uid(),t:p.t,due:p.date||'',cls:p.cls||'',done:false,steps:[]};if(p.dur)x.est=p.dur;if(TRP[p.rp]&&x.due)x.rp=p.rp;withUndo('todo',`Added to-do "${p.t}"${x.due?', due '+relL(x.due):''}`,d=>{d.list.push(x)},{list:[]});return true}
  const day=clamp(p.date||today()),base={t:p.t};if(p.at!=null){base.at=hm(Math.min(p.at,23*60+45));base.dur=p.dur||60}if(p.cls)base.cls=p.cls;
  if(p.rp){const spec=p.rp==='w'&&p.days?.length?{f:'w',days:p.days,n:1}:repSpec(p.rp,{},day),nr={id:uid(),...base,...spec,from:day,until:'',sk:{},dn:{}};withUndo('rep',`"${p.t}" repeats ${repTxt(nr)}`,d=>{d.list.push(nr)},{list:[]});return true}
  withUndo(wk(day),`Added "${p.t}" to ${relL(day)}${p.at!=null?' at '+fT(p.at):''}`,d=>{d.days||(d.days={});(d.days[day]||(d.days[day]=[])).push({...base,done:false})},{days:{},top:[]});
@@ -1091,6 +1100,7 @@ function searchItems(){
  for(const h of habits())P('Habit',h.name,schTxt(h),'day:'+clamp(T));
  for(const c of classes())P('Class',c.name,c.room?'Room '+c.room:'','timetable:');
  for(const g of docs.grades?.list||[])P('Result',g.t,`${clsOf(g.cls)?.name||'Other'} · ${Math.round(+g.sc/+g.of*100)}%${g.d?' · '+fD(g.d):''}`,'grades:',g.d);
+ for(const r of routines())P('Routine',r.name,r.items.join(', '),'day:'+clamp(T));
  for(const h of hols())P('Holiday',h.name,fD(h.from),'day:'+h.from,h.from);
  return out;
 }
@@ -1119,3 +1129,96 @@ Object.assign(ACT,{
  ckx:b=>{lsSet('p27ckx',today()+b.dataset.w);render()},
 });
 document.addEventListener('keydown',e=>{if(dlg.open||e.target.matches?.('input,textarea,select,[contenteditable]'))return;if(e.key==='/'||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k')){e.preventDefault();ACT.search()}});
+
+/* routines: docs.rt.list = [{id,name,items:[text],when:''|'d'|'wd'|'we',from,at,dur}]
+   month doc: rd = {day:{routineId:[done step indexes]}}, ra = {day:[ids added by hand]}, rs = {day:[ids hidden]} */
+const routines=()=>docs.rt?.list||[];
+const dayArr=(f,s)=>docs[mk(s)]?.[f]?.[+s.slice(8)]||[];
+function rtOn(r,s){if(dayArr('rs',s).includes(r.id))return false;if(dayArr('ra',s).includes(r.id))return true;if(isDate(r.from)&&s<r.from)return false;const w=dow(s);return r.when==='d'||(r.when==='wd'&&w<5&&!holOn(s))||(r.when==='we'&&w>=5)}
+const rtToday=s=>routines().filter(r=>Array.isArray(r.items)&&rtOn(r,s));
+const rtDone=(r,s)=>docs[mk(s)]?.rd?.[+s.slice(8)]?.[r.id]||[];
+const RTWHEN=[['','Only on days I add it'],['d','Every day'],['wd','School days (Mon–Fri, not holidays)'],['we','Weekends']];
+const RTW={'':'When you add it',d:'Every day',wd:'School days',we:'Weekends'};
+const RTT=[
+ ['School morning',['Glass of water','Shower and get dressed','Breakfast','Pack bag and lunch','Check today\'s timetable'],'wd','07:00',60],
+ ['After school',['Snack and a drink','Unpack bag','Check to-dos and due dates','Homework block','Short break outside'],'wd','16:00',30],
+ ['Evening wind-down',['Tidy desk','Pack bag for tomorrow','Plan tomorrow','Phone away','Read for 10 minutes'],'d','21:30',30],
+ ['Exam or SAC day',['Good breakfast','Pens, calculator and ID','Quick look over notes','Water bottle','Arrive 15 minutes early'],'','',30]];
+function rtCard(s){
+ const L=rtToday(s),off=routines().filter(r=>!L.includes(r));
+ return `<section class="card ort"><h3>Routines</h3>${L.map(r=>{const dn=rtDone(r,s),n=r.items.length,id=esc(r.id);return `<div class="rtc" id="rt-${id}"><div class="rth"><b>${esc(r.name)}</b><span class="muted">${tm(r.at)!=null?fT(tm(r.at))+' · ':''}${Math.min(dn.length,n)}/${n}</span><button class="x" data-a="rthide" data-rt="${id}" data-d="${s}" aria-label="Hide ${esc(r.name)} for this day">×</button></div>${r.items.map((t,i)=>{const on=dn.includes(i);return `<div class="task${on?' done':''}"><button class="cb${on?' on':''}" data-a="rtt" data-rt="${id}" data-i="${i}" data-d="${s}" aria-pressed="${on}" aria-label="Done: ${esc(t)}"></button><span>${esc(t)}</span></div>`}).join('')}</div>`}).join('')||`<p class="empty">${routines().length?'No routine on this day.':'Routines are checklists you reuse, like a school-morning or after-school routine.'}</p>`}
+ ${off.length?`<div class="chips">${off.map(r=>`<button class="chip" data-a="rtadd" data-rt="${esc(r.id)}" data-d="${s}">+ ${esc(r.name)}</button>`).join('')}</div>`:''}
+ <button class="ghost" data-a="rtman" style="margin-top:8px">${routines().length?'Edit routines':'Set up routines'}</button></section>`;
+}
+function rtDlg(id,tpl){
+ const r=id?routines().find(x=>x.id===id):null,v=r||(tpl?{name:tpl[0],items:tpl[1],when:tpl[2],at:tpl[3],dur:tpl[4]}:{name:'',items:[],when:'',at:'',dur:30});
+ openDlg(`<h3>${r?'Edit routine':'New routine'}</h3>
+ <label class="fld">Name<input name="name" required maxlength="40" value="${esc(v.name)}" placeholder="e.g. After school"></label>
+ <label class="fld">Steps, one per line<textarea name="items" rows="6" class="plain" placeholder="Snack&#10;Unpack bag&#10;Homework">${esc((v.items||[]).join('\n'))}</textarea></label>
+ <label class="fld">Show it<select name="when">${RTWHEN.map(([k,l])=>`<option value="${k}"${k===(v.when||'')?' selected':''}>${l}</option>`).join('')}</select></label>
+ <label class="fld" data-when="when=d|wd|we">Starting<input type="date" name="from" min="${MIN}" max="${MAX}" value="${esc(r?.from||clamp(today()))}"></label>
+ <div class="two"><label class="fld">Time (optional)<input type="time" name="at" step="300" value="${esc(tm(v.at)!=null?v.at:'')}"></label><label class="fld">How long<select name="dur">${[10,15,20,30,45,60,90].map(m=>`<option value="${m}"${m===(+v.dur||30)?' selected':''}>${durL(m)}</option>`).join('')}</select></label></div>
+ <p class="muted" style="margin:0">With a time, it shows on your timeline and you get a reminder if reminders are on. "School days" skips the holidays you set on the Timetable page.</p>`,
+ f=>{const name=(f.name||'').trim(),items=(f.items||'').split('\n').map(x=>x.trim()).filter(Boolean).slice(0,20);if(!name||!items.length){toast('Give it a name and at least one step');return false}
+  const o={name,items,when:['d','wd','we'].includes(f.when)?f.when:'',from:isDate(f.from)?f.from:clamp(today())};if(tm(f.at)!=null){o.at=f.at;o.dur=+f.dur||30}
+  mutate('rt',{list:[]},d=>{if(r){const y=d.list.find(z=>z.id===r.id);if(y){delete y.at;delete y.dur;Object.assign(y,o)}}else d.list.push({id:uid(),...o})});
+  toast(r?'Routine saved':`Added the ${name} routine`)},
+ r?()=>withUndo('rt','Routine deleted',d=>{d.list=d.list.filter(z=>z.id!==r.id)},{list:[]}):null,'Save',null,'Delete routine');
+}
+function rtManDlg(){
+ const L=routines(),ex={new:()=>rtDlg(null)};L.forEach(r=>{ex['e'+r.id]=()=>rtDlg(r.id)});RTT.forEach((t,i)=>{ex['t'+i]=()=>rtDlg(null,t)});
+ const tp=RTT.map((t,i)=>[t,i]).filter(([t])=>!L.some(r=>r.name===t[0]));
+ openDlg(`<h3>Routines</h3><p class="muted" style="margin:0">Checklists you reuse. They show on the Today page on the days you choose, and you tick the steps off.</p>
+ ${L.map(r=>`<button type="button" class="gr" data-x="e${esc(r.id)}"><span>${esc(r.name)}<small>${RTW[r.when||'']}${tm(r.at)!=null?' · '+fT(tm(r.at)):''} · ${r.items.length} steps</small></span><em>Edit</em></button>`).join('')}
+ ${tp.length?`<h4 class="ckh">Start from a template</h4><div class="chips" style="margin:0">${tp.map(([t,i])=>`<button type="button" class="chip" data-x="t${i}">+ ${esc(t[0])}</button>`).join('')}</div>`:''}
+ <button type="button" class="ghost" data-x="new">Make your own</button>`,()=>{},null,'Close',ex);
+}
+
+/* to-dos on the timeline: tap a chip to auto-place it, or drag it onto a day column. Planned items carry td:<to-do id> */
+let tpm=null,tdrag=null,tNoClick=false;
+function tdPlanMap(){if(tpm)return tpm;tpm={};const T=today();for(const k of Object.keys(docs))if(/^w\d/.test(k))for(const[s,a]of Object.entries(docs[k]?.days||{}))for(const x of a||[])if(x.td&&s>=T&&(!tpm[x.td]||s<tpm[x.td].s))tpm[x.td]={s,at:x.at};return tpm}
+const freeFrom=s=>dow(s)<5?(+S().fw||960):(+S().fe||600);
+function slotFrom(s,from,len){const busy=blocks(s).map(b=>[b.s,b.e]),hi=Math.min(HE()*60,23*60);for(let t=Math.ceil(from/15)*15;t+len<=hi;t+=15)if(!busy.some(([a,b])=>t<b&&a<t+len))return t;return null}
+function planTodo(x,s,t,len){const it={t:x.t,at:hm(t),dur:len,done:false,td:x.id};if(clsOf(x.cls))it.cls=x.cls;withUndo(wk(s),`Planned "${x.t}" for ${relL(s)} at ${fT(t)}`,d=>{d.days||(d.days={});(d.days[s]||(d.days[s]=[])).push(it)},{days:{},top:[]})}
+function autoPlan(id,start){
+ const x=todos().find(z=>z.id===id);if(!x)return;const len=+x.est||60,T=today();let s=!isDate(start)||start<T?T:start;
+ const last=x.due&&x.due>=s?(x.due>s?add(x.due,-1):s):add(s,13);
+ for(;s<=last&&s<=MAX;s=add(s,1)){let from=Math.max(freeFrom(s),HS()*60);if(s===T)from=Math.max(from,nowMin()+15);const t=slotFrom(s,from,len);if(t!=null){planTodo(x,s,t,len);return}}
+ toast('No free time found before it\'s due. Drag it onto the timeline instead.');
+}
+function trayHTML(s){
+ const T=today();if(s<T)return '';const pm=tdPlanMap(),L=todos().filter(x=>!x.done&&!pm[x.id]&&(!x.due||x.due<=add(T,14))).sort((a,b)=>(a.due||'9')<(b.due||'9')?-1:(a.due||'9')>(b.due||'9')?1:0).slice(0,8);if(!L.length)return '';
+ const touch=matchMedia('(pointer:coarse)').matches;
+ return `<div class="tray"><p class="muted">To fit in: tap one to put it in your next free time, or ${touch?'press and hold it, then drag':'drag it'} onto the timeline.</p><div class="tchips">${L.map(x=>`<button class="tchip" data-a="tplan" data-id="${esc(x.id)}" data-d="${s}" style="--b:${clsColor(x.cls)}"><b>${esc(x.t)}</b><span>${+x.est?durTxt(+x.est):'about 1 hr'}${x.due?` · due ${relL(x.due)}`:''}</span></button>`).join('')}</div></div>`;
+}
+function tStart(){if(!tdrag||tdrag.active)return;tdrag.active=true;try{tdrag.c.setPointerCapture(tdrag.pid)}catch(e){}tdrag.c.classList.add('drag');if(tdrag.type==='touch')navigator.vibrate?.(10);const x=todos().find(z=>z.id===tdrag.id);tdrag.len=+x?.est||60;tdrag.t0=x?.t||''}
+function tEnd(e,cancel){
+ if(!tdrag||(e&&e.pointerId!==tdrag.pid))return;clearTimeout(tdrag.t);const g=tdrag;tdrag=null;g.c.classList.remove('drag');g.g?.remove();
+ if(!g.active)return;tNoClick=true;setTimeout(()=>{tNoClick=false},80);if(cancel)return;
+ if(!g.col){toast('Drop it on the timeline to plan it');return}
+ const x=todos().find(z=>z.id===g.id);if(x)planTodo(x,g.col.dataset.d,g.m,g.len);
+}
+document.addEventListener('pointerdown',e=>{const c=e.target.closest('.tchip');if(!c||e.button>0||!ready)return;tdrag={c,id:c.dataset.id,pid:e.pointerId,x:e.clientX,y:e.clientY,active:false,type:e.pointerType};if(e.pointerType==='touch')tdrag.t=setTimeout(tStart,350)});
+document.addEventListener('pointermove',e=>{
+ if(!tdrag||e.pointerId!==tdrag.pid)return;
+ if(!tdrag.active){if(Math.hypot(e.clientX-tdrag.x,e.clientY-tdrag.y)<6)return;if(tdrag.type==='touch'){clearTimeout(tdrag.t);tdrag=null;return}tStart()}
+ e.preventDefault();
+ const col=[...document.querySelectorAll('.cal .col')].find(c=>{const r=c.getBoundingClientRect(),cr=c.closest('.cal').getBoundingClientRect();return e.clientX>=r.left&&e.clientX<r.right&&e.clientY>=Math.max(r.top,cr.top)&&e.clientY<Math.min(r.bottom,cr.bottom)});
+ if(!col){tdrag.g?.remove();tdrag.g=null;tdrag.col=null;return}
+ const r=col.getBoundingClientRect(),hs=HS(),he=HE(),m=Math.max(hs*60,Math.min(he*60-15,snap((e.clientY-r.top)/H*60+hs*60-tdrag.len/2)));
+ if(!tdrag.g){tdrag.g=document.createElement('div');tdrag.g.className='blk ghost'}
+ if(tdrag.g.parentElement!==col)col.appendChild(tdrag.g);
+ tdrag.g.style.cssText=`top:${(m-hs*60)/60*H}px;height:${Math.max(18,tdrag.len/60*H-2)}px;left:2px;width:calc(100% - 4px);--b:var(--acc)`;
+ tdrag.g.innerHTML=`<b>${esc(tdrag.t0)}</b><span>${fT(m)}–${fT(m+tdrag.len)}</span>`;tdrag.col=col;tdrag.m=m;
+ const cal=col.closest('.cal'),cr=cal.getBoundingClientRect();if(e.clientY<cr.top+40)cal.scrollTop-=14;else if(e.clientY>cr.bottom-40)cal.scrollTop+=14;
+});
+document.addEventListener('pointerup',e=>tEnd(e,false));
+document.addEventListener('pointercancel',e=>tEnd(e,true));
+Object.assign(ACT,{
+ tplan:b=>{if(tNoClick)return;autoPlan(b.dataset.id,b.dataset.d)},
+ rtt:b=>{const s=b.dataset.d,id=b.dataset.rt,i=+b.dataset.i;mutate(mk(s),{c:{}},d=>{const k=+s.slice(8);d.rd||(d.rd={});const m=d.rd[k]||(d.rd[k]={}),a=m[id]||(m[id]=[]),j=a.indexOf(i);if(j<0)a.push(i);else a.splice(j,1)});const r=routines().find(x=>x.id===id);if(r&&rtDone(r,s).length>=r.items.length)toast(`${r.name} done. Nice!`)},
+ rtadd:b=>{const s=b.dataset.d,id=b.dataset.rt;mutate(mk(s),{c:{}},d=>{const k=+s.slice(8);d.ra||(d.ra={});d.rs||(d.rs={});const a=d.ra[k]||(d.ra[k]=[]);if(!a.includes(id))a.push(id);if(d.rs[k])d.rs[k]=d.rs[k].filter(x=>x!==id)})},
+ rthide:b=>{const s=b.dataset.d,id=b.dataset.rt;withUndo(mk(s),'Hidden for this day',d=>{const k=+s.slice(8);d.ra||(d.ra={});d.rs||(d.rs={});if(d.ra[k])d.ra[k]=d.ra[k].filter(x=>x!==id);const a=d.rs[k]||(d.rs[k]=[]);if(!a.includes(id))a.push(id)},{c:{}})},
+ rtgo:b=>{const id=b.dataset.rt;st.day=clamp(b.dataset.d);go('day');setTimeout(()=>{const el=document.getElementById('rt-'+id);if(el){el.scrollIntoView({block:'center'});el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),1400)}},60)},
+ rtman:()=>{if(!ready){toast('Still loading your planner, one moment…');return}rtManDlg()},
+});

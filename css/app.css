@@ -388,3 +388,22 @@ dialog{overflow:auto;overscroll-behavior:contain}
 .sr small{color:var(--mut);font-size:13px}
 .sr mark{background:color-mix(in srgb,var(--acc) 30%,transparent);color:inherit;border-radius:3px}
 @media(max-width:700px){#srchb span{display:none}#srchb{padding:6px 12px}}
+/* routines, to-do tray, repeat options */
+.ort .rtc{padding:6px 0 10px;border-bottom:1px solid var(--line);border-radius:10px;transition:background .3s}
+.ort .rtc:last-of-type{border-bottom:0}
+.rth{display:flex;align-items:center;gap:8px}
+.rth b{flex:1;font-size:17px}
+.rtc.flash{background:var(--tint)}
+.blk.rtn{background:color-mix(in srgb,var(--acc) 14%,var(--card));border-style:dashed;cursor:pointer}
+textarea.plain{font:16px/1.4 Outfit,system-ui,sans-serif}
+@media(max-width:880px){.ort{order:1}}
+.tray{margin:0 0 10px}
+.tray .muted{margin:0 0 6px}
+.tchips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+.tchip{flex:none;display:flex;flex-direction:column;align-items:flex-start;max-width:220px;border:2px solid var(--b);background:color-mix(in srgb,var(--b) 12%,var(--card));border-radius:12px;padding:6px 12px;min-height:48px;text-align:left;touch-action:manipulation;-webkit-touch-callout:none;user-select:none;cursor:grab}
+.tchip b{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.tchip span{font-size:12px;color:var(--mut)}
+.tchip.drag{opacity:.5;cursor:grabbing}
+.blk.ghost{pointer-events:none;border-style:dashed;z-index:9;opacity:.9}
+.pln{color:var(--c1);font-weight:600}
+:root[data-theme=dark] .pln{color:var(--ink)}
