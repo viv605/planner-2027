@@ -47,6 +47,14 @@ jobs:
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           TEST_PUSH: ${{ inputs.test }}
 
+      # Brings in entries from the private planner inbox sheet, and copies the planner into it.
+      # A problem here never stops the reminders, which have already been sent above.
+      - name: Sync the planner inbox sheet
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: node sheet-sync.mjs
+        working-directory: scripts
+
       # GitHub pauses scheduled workflows after 60 days without repository activity.
       # Re-enabling it on each run keeps reminders going.
       - name: Keep the schedule active

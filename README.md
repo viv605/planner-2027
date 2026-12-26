@@ -77,6 +77,24 @@ How it works:
 - GitHub can start scheduled jobs a few minutes late, so reminders aren't always on the exact minute.
 - Actions logs are public for a public repo, so the sender only logs counts.
 
+## Planner inbox sheet
+Claude can add, change and remove planner entries without signing in, through a private Google Sheet in your Drive called **2027 planner inbox (for Claude)**. The planner itself works exactly as before.
+
+How it works:
+- Every 5 minutes, after the reminders, [`scripts/sheet-sync.mjs`](scripts/sheet-sync.mjs) reads the sheet with the same keyless sign-in as the reminders and updates your planner in Firestore.
+- **Entries** tab: one row per entry Claude manages. Change a row to change the entry; delete the row to remove it. Columns: `id`, `type` (`plan`, `repeat`, `todo` or `countdown`), `date` (like `2027-01-05`), `start` (like `18:30`), `minutes`, `title`, `subject` (a class name from your timetable), `repeat` (`daily`, `weekdays`, `weekly`, `fortnightly` or `monthly`; weekly can list days, like `weekly mon wed`), `until`, and `status`, which the sync fills in.
+- **Remove** tab: removes an entry you added in the app. Copy its `id` and `title` from the Planner tab. It's only removed if the title still matches.
+- **Planner** tab: a read-only copy of your planner (from a week ago on), so Claude can see what's already there. It's rewritten whenever the planner changes.
+- Ticks and to-do steps you add in the app stay when Claude changes an entry. If a row has a mistake, the entry stays as it was and the status says what's wrong.
+- Reminders for new entries start once you next open the planner, because the app works out the reminder times.
+- The sheet stays private: only you and the service account can open it. Actions logs show only counts.
+
+Setup (once):
+1. Turn on the **Google Sheets API** for the `planner-2027-fkwgn` project: Google Cloud console → APIs & Services → Library → search "Google Sheets API" → **Enable**.
+2. Share the sheet with `reminder-sender@planner-2027-fkwgn.iam.gserviceaccount.com` as an **Editor**, with "Notify people" unticked.
+
+The sheet's id is in `sheet-sync.mjs`. To use another sheet, set a repository variable `PLANNER_SHEET_ID` and pass it to the step in `reminders.yml`. The logic is tested with `node --test scripts/sheet-lib.test.mjs`.
+
 ## Moving data from the Claude version
 1. In the Claude planner, tap **Copy my data** at the bottom of the page.
 2. In this app, tap **Import data** at the bottom, paste, and tap **Import**.
@@ -98,3 +116,4 @@ Then open <http://localhost:8127>. Until `firebase-config.js` is filled in, the 
 | `sw.js` | Offline support |
 | `manifest.webmanifest`, `icons/` | App name and icons for the home screen |
 | `firestore.rules` | Database security rules to paste into Firebase |
+| `scripts/sheet-sync.mjs`, `scripts/sheet-lib.mjs` | Planner inbox sheet sync |
