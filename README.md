@@ -9,6 +9,8 @@ A planner app for 2027 that works in a browser on your computer and installs on 
 - **Year:** heatmap of the whole year, 3 big goals
 - **To do:** homework and to-dos with due dates, plus countdowns
 - **Timetable:** repeating classes, Week A/B, holidays
+- **Topics:** rate what you're learning in each subject, and shaky topics come back sooner
+- **Recap:** a summary of each week and month, opened from the Week and Month pages
 - **Covers:** gingham, polka dots, stripes, spots, icy blue, grape jelly
 
 It's plain HTML, CSS and JavaScript with no build step. GitHub Pages hosts it for free.

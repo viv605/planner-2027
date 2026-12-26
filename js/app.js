@@ -253,7 +253,7 @@ function renderNow(){
  const hs=HS(),he=HE(),n=nowMin();document.querySelectorAll('.nowl').forEach(l=>{if(n<hs*60||n>=he*60)l.remove();else l.style.top=(n-hs*60)/60*H+'px'});
 }
 
-const clsTabs=v=>`<div class="seg sp" role="group" aria-label="Classes pages"><button data-a="tab" data-v="timetable" aria-pressed="${v==='timetable'}">Timetable</button><button data-a="tab" data-v="grades" aria-pressed="${v==='grades'}">Grades</button></div>`;
+const clsTabs=v=>`<div class="seg sp" role="group" aria-label="Classes pages"><button data-a="tab" data-v="timetable" aria-pressed="${v==='timetable'}">Timetable</button><button data-a="tab" data-v="grades" aria-pressed="${v==='grades'}">Grades</button><button data-a="tab" data-v="topics" aria-pressed="${v==='topics'}">Topics</button></div>`;
 /* study time: per day and subject, the larger of focus-timer minutes and ticked-off timed plans with that subject */
 function studyBy(days){
  const by={};
@@ -313,7 +313,7 @@ day(){
  const mo=moodOf(s),ml=docs[mk(s)]?.ml?.[+s.slice(8)]||'';
  return `<div class="row head"><div class="dn"><button class="nb" data-a="dprev" aria-label="Previous day">‹</button><div><h2>${WD[d.getDay()]}, ${MN[d.getMonth()]} ${d.getDate()}</h2><p>${sub}</p></div><button class="nb" data-a="dnext" aria-label="Next day">›</button></div>${s!==clamp(T)?'<button class="ghost" data-a="dtoday">Back to today</button>':''}${showMv?`<button class="ghost" data-a="mvtom" data-d="${s}">Move ${unf} unfinished to ${s===T?'tomorrow':fD(add(s,1))}</button>`:''}<button class="pri sp" data-a="newitem">+ Add to day</button></div>
  ${quickBox('d')}
- ${s===T?ritualHTML():''}
+ ${s===T?ritualHTML()||recapNudge():''}
  ${showCarry?`<div class="carry"><span>${yu} thing${yu===1?'':'s'} from yesterday ${yu===1?'wasn\'t':'weren\'t'} done.</span><button class="pri" data-a="carryy">Move to today</button><button class="ghost" data-a="carryx">Leave ${yu===1?'it':'them'}</button></div>`:''}
  ${s===T?`<section class="nowc" id="now" aria-live="polite">${nowHTML()}</section>`:''}
  ${cdChips()}
@@ -333,6 +333,7 @@ day(){
  </section>
  ${s===T&&classes().some(c=>+c.sg)?`<section class="card og"><h3>Study this week</h3>${studyRows(studyBy(weekDays(T)),false)}<button class="ghost" data-a="sgoals" style="margin-top:10px">Change goals</button></section>`:''}
  ${rtCard(s)}
+ ${s===T?tpCard():''}
  <section class="card od"><h3>Due soon</h3>${due.length?due.map(x=>todoRow(x,true)).join(''):'<p class="empty">Nothing due in the next 3 days.</p>'}<button class="ghost" data-a="tab" data-v="todo" style="margin-top:10px">All to-dos</button></section>
  <section class="card oa"><h3>Anytime today</h3>${any.length||ra.length?taskList(s,any)+repRows(s,ra):'<p class="empty">Things to do today that don\'t need a time.</p>'}
   <form class="add" data-f="task" data-d="${s}"><input id="taskin" name="t" maxlength="120" placeholder="Add a task" aria-label="New task"><input type="time" name="at" step="900" aria-label="Time (optional)" title="Time (optional)"><button>Add</button></form>
@@ -354,6 +355,7 @@ week(){
  <section class="card"><h3>Top 3 this week</h3><div class="top">${[0,1,2].map(i=>`<label>${i+1}<input id="top${i}" data-top="${i}" maxlength="80" value="${esc(top[i]||'')}" placeholder="${['The one thing that matters most','Something for a goal','Something just for you'][i]}"></label>`).join('')}</div></section>
  <section class="card"><h3>Due this week</h3>${due.length?due.map(x=>todoRow(x,true)).join(''):'<p class="empty">Nothing due this week.</p>'}</section>
  <section class="card"><h3>Week review</h3><p class="muted">Two minutes on Sunday: look back, then set up next week.</p>
+  ${m<=T?`<button class="pri" data-a="rcopen" data-k="w" data-d="${m}" style="margin-bottom:12px">See this week's recap</button>`:''}
   <label class="fld">What went well?<textarea id="rv-good" data-rv="good" rows="2">${esc(rv.good||'')}</textarea></label>
   <label class="fld" style="margin-top:8px">What drained me?<textarea id="rv-drain" data-rv="drain" rows="2">${esc(rv.drain||'')}</textarea></label>
   <button class="ghost" data-a="nextwk" style="margin-top:10px">Set next week's top 3 →</button></section>
@@ -381,7 +383,7 @@ month(){
  ${h.map(x=>{const c=days.filter(s=>isDone(x.id,s)).length;return `<tr ${habOf(x)}><th title="${esc(x.name)}">${esc(x.name)}</th>${days.map(s=>{const on=isDone(x.id,s),sk=isSkip(x.id,s);return `<td><button class="cell${on?' on':''}${sk?' sk':''}${s===T?' td':''}${!on&&offDay(x,s)?' off':''}" data-a="tog" data-h="${esc(x.id)}" data-d="${s}" aria-pressed="${on}" aria-label="${esc(x.name)}, ${MN[m]} ${+s.slice(8)}${sk?', skip day':''}"></button></td>`}).join('')}<td class="pct">${pctM(x,c)}%</td></tr>`}).join('')}
  </tbody></table></div>`:'<div class="card"><p class="empty">Add habits on the Today page and they appear here as a month grid.</p><button class="pri" data-a="tab" data-v="day">Add habits</button></div>'}</section>
  <div class="cols under">
- <section class="card"><h3>How it went</h3>${h.length?h.map(x=>{const c=days.filter(s=>isDone(x.id,s)).length,p=pctM(x,c);return `<div style="margin-bottom:10px" ${habOf(x)}><div class="row" style="justify-content:space-between"><span>${esc(x.name)}</span><b>${c} days</b></div><div class="bar"><i style="width:${p}%;background:var(--h)"></i></div></div>`}).join(''):'<p class="empty">No habits yet.</p>'}
+ <section class="card"><h3>How it went</h3>${f<=T?`<button class="pri" data-a="rcopen" data-k="m" data-d="${f}" style="margin-bottom:14px">See your ${MN[m]} recap</button>`:''}${h.length?h.map(x=>{const c=days.filter(s=>isDone(x.id,s)).length,p=pctM(x,c);return `<div style="margin-bottom:10px" ${habOf(x)}><div class="row" style="justify-content:space-between"><span>${esc(x.name)}</span><b>${c} days</b></div><div class="bar"><i style="width:${p}%;background:var(--h)"></i></div></div>`}).join(''):'<p class="empty">No habits yet.</p>'}
  <p class="muted">Percent compares what you did with what each habit had planned so far this month. Striped squares are skip days. Faded ones are rest days.</p></section>
  <section class="card"><h3>Month notes</h3><textarea id="mnotes" data-k="${key}" rows="6" placeholder="Wins, lessons, what to change next month">${esc(md.notes||'')}</textarea></section></div>`;
 },
@@ -479,7 +481,7 @@ function render(){
  lcache=new Map();scache=new Map();tpm=null;
  const cov=docs.settings?.cover||'gingham';document.documentElement.dataset.cover=cov;const tc=$('meta[name=theme-color]');if(tc)tc.content=getComputedStyle(document.documentElement).getPropertyValue('--c1').trim()||'#2f55d4';
  document.querySelectorAll('.covers .sw').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===cov));
- const nv=st.view==='grades'?'timetable':st.view;
+ const nv=st.view==='grades'||st.view==='topics'?'timetable':st.view==='recap'?(st.rc?.k==='m'?'month':'week'):st.view;
  document.querySelectorAll('nav button').forEach(b=>b.dataset.v===nv?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
  const dl=daysTo('2027-01-01');$('#sub').textContent=dl>0?`${dl} day${dl===1?'':'s'} until 2027`:'Plan the day, keep the habits';
  if(mode==='loading'){$('#main').innerHTML=`<div class="load"><h2>Opening your planner…</h2>${slow?'<p>Still connecting. Your saved planner can\'t be reached yet.</p>':''}</div>`;return}
@@ -549,7 +551,7 @@ function itemDlg(s,i,pre={},rId=null){
    if(x)mutate(wk(s),{days:{}},d=>{d.days?.[s]?.splice(i,1)},false);
    mutate('rep',{list:[]},d=>{d.list.push(nr)});toast('Repeats '+repTxt(nr));return;
   }
-  const item={...base,done:!!f.done};if(x?.ex)item.ex=x.ex;if(x?.star)item.star=1;if(x?.td)item.td=x.td;
+  const item={...base,done:!!f.done};if(x?.ex)item.ex=x.ex;if(x?.star)item.star=1;if(x?.td)item.td=x.td;if(x?.tp)item.tp=x.tp;
   if(r){mutate('rep',{list:[]},d=>{const y=d.list.find(z=>z.id===r.id);if(!y)return;if(s<=y.from)d.list=d.list.filter(z=>z.id!==r.id);else y.until=add(s,-1)},false);addItem(s,item);toast(`Stopped repeating. Kept it on ${fD(s)}.`);return}
   if(x)moveItem(s,i,nd,item);else addItem(nd,item);
  },
@@ -629,14 +631,14 @@ const ACT={
  newitem:()=>{const T=today();let s=st.view==='week'?(T>=st.wk&&T<=add(st.wk,6)?T:st.wk):st.day;itemDlg(clamp(s),null,{at:s===T?hm(Math.min(23*60,snap(nowMin()+30))):''})},
  edit:b=>itemDlg(b.dataset.d,+b.dataset.i),
  cls:b=>clsDlg(b.dataset.c,b.dataset.d),
- tdn:b=>{let td=null,dn=false;mutate(wk(b.dataset.d),{days:{}},d=>{const x=d.days?.[b.dataset.d]?.[+b.dataset.i];if(x){x.done=!x.done;td=x.td||null;dn=x.done}});if(td&&todos().some(z=>z.id===td&&!!z.done!==dn))mutate('todo',{list:[]},d=>{const z=findTodo(d,td);if(z)z.done=dn})},
+ tdn:b=>{let td=null,tp=null,dn=false;mutate(wk(b.dataset.d),{days:{}},d=>{const x=d.days?.[b.dataset.d]?.[+b.dataset.i];if(x){x.done=!x.done;td=x.td||null;tp=x.tp||null;dn=x.done}});if(td)syncTodo(td,dn);if(dn&&tp)tpAsk(tp)},
  tdel:b=>withUndo(wk(b.dataset.d),'Task deleted',d=>{d.days?.[b.dataset.d]?.splice(+b.dataset.i,1)},{days:{}}),
  preset:b=>addHabit(b.dataset.t),
  delhab:b=>withUndo('habits','Habit removed',d=>{d.list=d.list.filter(x=>x.id!==b.dataset.h)},{list:[]}),
  gs:b=>mutate('goals',{list:[]},d=>{const s=d.list.find(x=>x.id===b.dataset.g)?.steps[+b.dataset.i];if(s)s.done=!s.done}),
  gsdel:b=>withUndo('goals','Step removed',d=>{d.list.find(x=>x.id===b.dataset.g)?.steps.splice(+b.dataset.i,1)},{list:[]}),
  delgoal:b=>withUndo('goals','Goal removed',d=>{d.list=d.list.filter(x=>x.id!==b.dataset.g)},{list:[]}),
- tdone:b=>{let nx='';mutate('todo',{list:[]},d=>{const x=findTodo(d,b.dataset.id);if(!x)return;x.done=!x.done;if(x.done&&TRP[x.rp]&&isDate(x.due)&&!x.nx){const n=nextDue(x.due,x.rp);if(n&&n<=MAX){x.nx=1;nx=n;d.list.push({id:uid(),t:x.t,due:n,cls:x.cls||'',done:false,steps:(x.steps||[]).map(s=>({t:s.t,done:false})),rp:x.rp})}}});if(nx)toast(`Next one added for ${fD(nx)}`)},
+ tdone:b=>{let nx='';const z=todos().find(y=>y.id===b.dataset.id);if(z)logTodo(z,!z.done);mutate('todo',{list:[]},d=>{const x=findTodo(d,b.dataset.id);if(!x)return;x.done=!x.done;if(x.done)x.dd=today();else delete x.dd;if(x.done&&TRP[x.rp]&&isDate(x.due)&&!x.nx){const n=nextDue(x.due,x.rp);if(n&&n<=MAX){x.nx=1;nx=n;d.list.push({id:uid(),t:x.t,due:n,cls:x.cls||'',done:false,steps:(x.steps||[]).map(s=>({t:s.t,done:false})),rp:x.rp})}}});if(nx)toast(`Next one added for ${fD(nx)}`)},
  tedit:b=>todoDlg(b.dataset.id),
  tdel2:b=>withUndo('todo','To-do deleted',d=>{d.list=d.list.filter(z=>z.id!==b.dataset.id)},{list:[]}),
  tstep:b=>mutate('todo',{list:[]},d=>{const s=findTodo(d,b.dataset.id)?.steps?.[+b.dataset.j];if(s)s.done=!s.done}),
@@ -714,6 +716,7 @@ document.addEventListener('submit',e=>{
   mutate('tt',{},d=>{(d.slots||(d.slots=[])).push(sl)});toast(`Added ${clsOf(sl.cls)?.name||'class'} on ${WD7[sl.day]} at ${fT(a)}`)}
  else if(k==='grade'){const sc=parseFloat(el.sc.value),of=parseFloat(el.of.value),c=el.cls.value;if(!clsOf(c)){toast('Pick a subject');return}if(!(sc>=0)||!(of>0)){toast('Enter the score and what it was out of');return}
   lastGradeCls=c;mutate('grades',{list:[]},d=>{(d.list||(d.list=[])).push({id:uid(),cls:c,t:v||'Result',sc,of,w:+el.w.value||1,d:isDate(el.d.value)?el.d.value:today()})});toast(`Added ${Math.round(sc/of*100)}% for ${clsOf(c).name}`)}
+ else if(k==='topic'){if(v&&!addTopics(f.dataset.c,[v]))toast('That topic is already on the list')}
  else if(k==='quick'){if(v&&quickAdd(v,f.dataset.ctx)===false)refocus=null}
  else if(k==='hol'){const fr=el.from.value;if(!isDate(fr)){toast('Pick the first day of the holiday');return}let to=el.to.value;if(!isDate(to)||to<fr)to=fr;mutate('tt',{},d=>{(d.hol||(d.hol=[])).push({id:uid(),name:v||'Holiday',from:fr,to});d.hol.sort((a,b)=>a.from<b.from?-1:1)})}
 });
@@ -723,7 +726,7 @@ document.addEventListener('input',e=>{
  if(t.dataset.search!=null){const r=$('#sres');if(r)r.innerHTML=searchHTML(t.value);return}
  if(t.id==='mnotes')mutate(t.dataset.k,{c:{}},d=>{d.notes=t.value},false);
  else if(t.dataset.top!=null)mutate(wk(st.wk),{days:{},top:[]},d=>{d.top||(d.top=[]);d.top[+t.dataset.top]=t.value},false);
- else if(t.dataset.rv)mutate(wk(st.wk),{days:{},top:[]},d=>{d.review||(d.review={});d.review[t.dataset.rv]=t.value},false);
+ else if(t.dataset.rv)mutate(wk(t.dataset.wk||st.wk),{days:{},top:[]},d=>{d.review||(d.review={});d.review[t.dataset.rv]=t.value},false);
  else if(t.dataset.goal)mutate('goals',{list:[]},d=>{const g=d.list.find(x=>x.id===t.dataset.goal);if(g)g.t=t.value},false);
  else if(t.dataset.cname){if(t.value.trim())mutate('tt',{},d=>{const c=d.classes?.find(x=>x.id===t.dataset.cname);if(c)c.name=t.value.trim()},false)}
  else if(t.dataset.croom)mutate('tt',{},d=>{const c=d.classes?.find(x=>x.id===t.dataset.croom);if(c)c.room=t.value.trim()},false);
@@ -732,7 +735,7 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{const t=e.target;if(t.dataset.set)mutate('settings',{},d=>{d[t.dataset.set]=+t.value});
  else if(t.dataset.tg!=null){const v=Math.round(+t.value);mutate('grades',{list:[]},d=>{d.tg||(d.tg={});if(t.value!==''&&v>=1&&v<=100)d.tg[t.dataset.tg]=v;else delete d.tg[t.dataset.tg]})}
  else if(t.name==='cls'&&t.form?.dataset.f==='grade')lastGradeCls=t.value});
-addEventListener('hashchange',()=>{const v=location.hash.slice(1);if(V[v]&&v!==st.view)go(v)});
+addEventListener('hashchange',()=>{const v=location.hash.slice(1);if(V[v]&&v!==st.view){if(v==='recap')st.rc=null;go(v)}});
 
 /* drag to move and resize */
 function startDrag(){
@@ -786,7 +789,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&drag){const g=drag;
 /* account, sync, import/export, install */
 const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-const KEY=/^(settings|habits|goals|tt|todo|cd|rep|grades|rt|m\d{4}-\d{2}|w\d{4}-\d{2}-\d{2})$/;
+const KEY=/^(settings|habits|goals|tt|todo|cd|rep|grades|rt|tp|m\d{4}-\d{2}|w\d{4}-\d{2}-\d{2})$/;
 function renderFoot(){
  const tools='<button class="lnk" data-a="settings">Settings</button><button class="lnk" data-a="exp">Copy my data</button><button class="lnk" data-a="imp">Import data</button>';
  $('#foot').innerHTML=mode==='db'
@@ -857,7 +860,7 @@ queueMicrotask(boot);
 
 /* reminders: this device works out the next week of reminders and saves them to
    users/{uid}/push/schedule; a scheduled GitHub Action sends the ones that are due. */
-const REMD={cls:10,hw:19,cd:1,hab:0,am:0,pm:0};
+const REMD={cls:10,hw:19,cd:1,hab:0,am:0,pm:0,wr:0};
 const remP=()=>({...REMD,...(docs.settings?.rem||{})});
 const atMs=(s,min)=>{const d=pd(s);d.setMinutes(min);return d.getTime()};
 const rid=s=>String(s).replace(/[^a-z0-9]/gi,'').slice(0,60);
@@ -867,6 +870,7 @@ function buildSchedule(){
  for(let i=0;i<8;i++){const s=add(T,i);if(s>MAX)break;
   if(+p.am)out.push({id:'k'+s.replace(/-/g,'')+'a',at:atMs(s,+p.am*60),title:'Plan your day',body:'One minute to see what\'s on and pick your top 3.',ck:'am',day:s,url:'./#day'});
   if(+p.pm)out.push({id:'k'+s.replace(/-/g,'')+'p',at:atMs(s,+p.pm*60),title:'Wrap up today',body:'Tick off today, log your mood and set up tomorrow.',ck:'pm',day:s,url:'./#day'});
+  if(+p.wr&&dow(s)===6)out.push({id:'z'+s.replace(/-/g,''),at:atMs(s,+p.wr*60),title:'Your week recap is ready',body:'See how your week went, then set up the next one.',url:'./#recap'});
   if(cls)for(const b of blocks(s)){if((b.k!=='c'&&b.done)||b.q)continue;out.push({id:rid('b'+s+b.k+b.s+b.t),at:atMs(s,b.s-cls),title:`${b.t} at ${fT(b.s)}`,body:(b.k==='c'?'Class starts':'Starts')+` in ${cls} min`+(b.room?' · '+b.room:''),url:'./#day'})}
   const hn=habits().filter(x=>need(x,s));
   if(hab&&hn.length)out.push({id:'h'+s.replace(/-/g,''),at:atMs(s,hab*60),title:'Habit check-in',body:'Tick off today\'s habits before bed.',hab:s,habs:hn.map(x=>x.id),url:'./#day'});
@@ -929,6 +933,7 @@ ACT.settings=async()=>{
   <div class="two"><label class="fld">Countdowns${opt('cd',[[1,'Day before and morning of'],[0,'Off']],p.cd)}</label>
   <label class="fld">Habit check-in${opt('hab',hrs(17,22),p.hab)}</label></div>
   <div class="two"><label class="fld">Morning plan${opt('am',hrs(6,10),p.am)}</label><label class="fld">Evening wrap-up${opt('pm',hrs(18,22),p.pm)}</label></div>
+  <label class="fld">Week recap${opt('wr',hrs(15,21,'Sunday '),p.wr)}</label>
   <p class="muted" style="margin:0">Reminders are sent about every 5 minutes, so one can arrive a few minutes early or late. Turn them on separately on each device you want them on.</p>
   <label class="chk"><input type="checkbox" name="badge"${S().badge===false?'':' checked'}> Show what's left today as a number on the app icon</label></section>
  <section class="sset"><h4>Cover</h4><div class="swr" role="radiogroup" aria-label="Cover">${COVERS.map(([k,l,c])=>`<label class="swl"><input type="radio" name="cover" value="${k}"${k===cov?' checked':''}><span class="sw" style="--s:${c}"></span><span>${l}</span></label>`).join('')}</div></section>
@@ -937,7 +942,7 @@ ACT.settings=async()=>{
  <section class="sset"><h4>Your data</h4><p class="muted" style="margin:0">${db?'Your planner is backed up automatically once a day, and the last 14 backups are kept.':'Sign in to get automatic daily backups.'} You can also save a backup file, or bring data in from a file or the Claude planner.</p><div class="row">${db?'<button type="button" class="ghost" data-x="bk">Restore a backup</button>':''}<button type="button" class="ghost" data-x="dl">Download a backup file</button><button type="button" class="ghost" data-x="imp">Import data</button></div></section>
  <section class="sset"><h4>Account</h4>${db?`<p style="margin:0">Signed in as <b>${esc(email)}</b>. Your planner syncs between your phone and computer.</p><button type="button" class="ghost" data-x="out">Sign out</button>`:`<p style="margin:0">Not signed in, so this planner only saves in this browser.</p>`}</section>`,
  f=>{
-  const rem={cls:+f.cls||0,hw:+f.hw||0,cd:+f.cd||0,hab:+f.hab||0,am:+f.am||0,pm:+f.pm||0},want=!!f.on;
+  const rem={cls:+f.cls||0,hw:+f.hw||0,cd:+f.cd||0,hab:+f.hab||0,am:+f.am||0,pm:+f.pm||0,wr:+f.wr||0},want=!!f.on;
   mutate('settings',{},d=>{d.rem=rem;if(COVERS.some(c=>c[0]===f.cover))d.cover=f.cover;d.hs=+f.hs||7;d.he=+f.he||22;d.badge=!!f.badge;d.fw=+f.fw||960;d.fe=+f.fe||600});lastSched='';
   if(s.ok&&want&&!on)enablePush(s).then(ok=>{if(ok)toast('Reminders are on for this device')}).catch(()=>toast('Couldn\'t turn on reminders. Try again.'));
   else if(s.ok&&!want&&on)disablePush(s).then(()=>toast('Reminders are off for this device'));
@@ -1051,12 +1056,13 @@ function ritualHTML(){
 }
 const ckList=a=>a.length?`<ul class="ckl">${a.join('')}</ul>`:'';
 function ckAm(){
- const T=today(),bl=blocks(T).filter(b=>!(b.k!=='c'&&b.done)),due=todos().filter(x=>!x.done&&x.due&&x.due<=T),soon=todos().filter(x=>!x.done&&x.due>T&&x.due<=add(T,2)),cd=cds().filter(x=>isDate(x.date)&&x.date>=T&&x.date<=add(T,7)),hn=habits().filter(x=>need(x,T)&&!isDone(x.id,T)),stars=tasks(T).filter(x=>x.star);
+ const T=today(),bl=blocks(T).filter(b=>!(b.k!=='c'&&b.done)),due=todos().filter(x=>!x.done&&x.due&&x.due<=T),soon=todos().filter(x=>!x.done&&x.due>T&&x.due<=add(T,2)),tpd=tpDueList().slice(0,3),cd=cds().filter(x=>isDate(x.date)&&x.date>=T&&x.date<=add(T,7)),hn=habits().filter(x=>need(x,T)&&!isDone(x.id,T)),stars=tasks(T).filter(x=>x.star);
  openDlg(`<h3>Plan my day</h3><p class="muted" style="margin:0">${fD(T)}. One minute to see what's on and pick what matters.</p>
  <section class="sset"><h4>On today</h4>${bl.length?ckList(bl.map(b=>`<li><b>${fT(b.s)}</b> ${esc(b.t)}${b.room?' · '+esc(b.room):''}</li>`)):'<p class="muted" style="margin:0">Nothing on the timeline yet.</p>'}
  ${due.length?`<p class="ckh">Due today${due.some(x=>x.due<T)?' or overdue':''}</p>${ckList(due.map(x=>`<li>${esc(x.t)}${x.due<T?' <span class="late">overdue</span>':''}</li>`))}`:''}
  ${soon.length?`<p class="ckh">Due in the next 2 days</p>${ckList(soon.map(x=>`<li>${esc(x.t)} · ${rel(x.due)}</li>`))}`:''}
  ${cd.length?`<p class="ckh">Coming up</p>${ckList(cd.map(x=>{const n=daysTo(x.date);return `<li>${esc(x.t)} · ${n?`in ${n} day${n===1?'':'s'}`:'today'}</li>`}))}`:''}
+ ${tpd.length?`<p class="ckh">Topics to revise</p>${ckList(tpd.map(x=>`<li>${esc(x.t)}${clsOf(x.cls)?' · '+esc(clsOf(x.cls).name):''}</li>`))}`:''}
  ${hn.length?`<p class="ckh">Habits for today</p><p style="margin:0">${hn.map(x=>esc(x.name)).join(', ')}</p>`:''}</section>
  <section class="sset"><h4>Top 3 for today</h4><p class="muted" style="margin:0">What would make today a good day? They go at the top of Anytime today with a star.</p>${[0,1,2].map(i=>`<input class="ckin" name="s${i}" maxlength="100" value="${esc(stars[i]?.t||'')}" placeholder="${['Most important','Next','Something just for you'][i]}" aria-label="Top thing ${i+1}">`).join('')}</section>`,
  f=>{
@@ -1077,6 +1083,7 @@ function ckPm(){
  f=>{
   const ticks=un.filter(([,i])=>f['t'+i]).map(([,i])=>i);
   if(ticks.length)mutate(wk(T),{days:{},top:[]},d=>{for(const i of ticks){const x=d.days?.[T]?.[i];if(x)x.done=true}},false);
+  for(const [x,i] of un)if(x.td&&ticks.includes(i))syncTodo(x.td,true,false);
   const rt=ro.filter(r=>f['r_'+r.id]);if(rt.length)mutate('rep',{list:[]},d=>{for(const r of rt){const y=d.list.find(z=>z.id===r.id);if(y){y.dn||(y.dn={});y.dn[T]=1}}},false);
   for(const x of hn)if(f['h_'+x.id]){if(goalOf(x)>1)setCount(x,T,goalOf(x));else toggle(x.id,T)}
   const v=+f.mood||0,l=(f.ml||'').trim();
@@ -1105,6 +1112,7 @@ function searchItems(){
  for(const h of habits())P('Habit',h.name,schTxt(h),'day:'+clamp(T));
  for(const c of classes())P('Class',c.name,c.room?'Room '+c.room:'','timetable:');
  for(const g of docs.grades?.list||[])P('Result',g.t,`${clsOf(g.cls)?.name||'Other'} · ${Math.round(+g.sc/+g.of*100)}%${g.d?' · '+fD(g.d):''}`,'grades:',g.d);
+ for(const x of topics())P('Topic',x.t,(clsOf(x.cls)?.name||'Other')+(tpCur(x)?' · '+TPC[tpCur(x)][0]:''),'topics:');
  for(const r of routines())P('Routine',r.name,r.items.join(', '),'day:'+clamp(T));
  for(const h of hols())P('Holiday',h.name,fD(h.from),'day:'+h.from,h.from);
  return out;
@@ -1182,7 +1190,7 @@ function rtManDlg(){
 /* to-dos on the timeline: tap a chip to auto-place it, or drag it onto a day column. Planned items carry td:<to-do id> */
 let tpm=null,tdrag=null,tNoClick=false;
 function tdPlanMap(){if(tpm)return tpm;tpm={};const T=today();for(const k of Object.keys(docs))if(/^w\d/.test(k))for(const[s,a]of Object.entries(docs[k]?.days||{}))for(const x of a||[])if(x.td&&s>=T&&(!tpm[x.td]||s<tpm[x.td].s))tpm[x.td]={s,at:x.at};return tpm}
-const freeFrom=s=>dow(s)<5?(+S().fw||960):(+S().fe||600);
+const freeFrom=s=>dow(s)<5&&!holOn(s)?(+S().fw||960):(+S().fe||600);
 function slotFrom(s,from,len){const busy=blocks(s).map(b=>[b.s,b.e]),hi=Math.min(HE()*60,23*60);for(let t=Math.ceil(from/15)*15;t+len<=hi;t+=15)if(!busy.some(([a,b])=>t<b&&a<t+len))return t;return null}
 function planTodo(x,s,t,len){const it={t:x.t,at:hm(t),dur:len,done:false,td:x.id};if(clsOf(x.cls))it.cls=x.cls;withUndo(wk(s),`Planned "${x.t}" for ${relL(s)} at ${fT(t)}`,d=>{d.days||(d.days={});(d.days[s]||(d.days[s]=[])).push(it)},{days:{},top:[]})}
 function autoPlan(id,start){
@@ -1226,4 +1234,197 @@ Object.assign(ACT,{
  rthide:b=>{const s=b.dataset.d,id=b.dataset.rt;withUndo(mk(s),'Hidden for this day',d=>{const k=+s.slice(8);d.ra||(d.ra={});d.rs||(d.rs={});if(d.ra[k])d.ra[k]=d.ra[k].filter(x=>x!==id);const a=d.rs[k]||(d.rs[k]=[]);if(!a.includes(id))a.push(id)},{c:{}})},
  rtgo:b=>{const id=b.dataset.rt;st.day=clamp(b.dataset.d);go('day');setTimeout(()=>{const el=document.getElementById('rt-'+id);if(el){el.scrollIntoView({block:'center'});el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),1400)}},60)},
  rtman:()=>{if(!ready){toast('Still loading your planner, one moment…');return}rtManDlg()},
+});
+
+/* finished to-dos: the month doc keeps tdn = [{d:day,i:to-do id,t:title}] so recaps still count them after "Clear done" */
+function logTodo(x,on){
+ const T=today(),day=isDate(x.dd)?x.dd:'';
+ if(day&&docs[mk(day)]?.tdn?.some(e=>e.i===x.id))mutate(mk(day),{c:{}},d=>{d.tdn=(d.tdn||[]).filter(e=>e.i!==x.id)},false);
+ if(on&&T>=MIN&&T<=MAX)mutate(mk(T),{c:{}},d=>{(d.tdn||(d.tdn=[])).push({d:+T.slice(8),i:x.id,t:x.t})},false);
+}
+function syncTodo(id,on,re=true){const z=todos().find(y=>y.id===id);if(!z||!!z.done===on)return;logTodo(z,on);mutate('todo',{list:[]},d=>{const x=findTodo(d,id);if(!x)return;x.done=on;if(on)x.dd=today();else delete x.dd},re)}
+
+/* topic tracker: docs.tp.list = [{id,cls,t,log:[{d:date,c:1|2|3}]}], c is how well you know it.
+   The latest rating sets when it comes back: 2 days, 5 days, or 14 then 30 then 60 days while it stays "Got it" */
+const topics=()=>docs.tp?.list||[];
+const TPC=[null,['Don\'t get it yet','!','#d23f28'],['Getting there','~','#ad7200'],['Got it','✓','#1f8a5b']];
+const TPG=[14,30,60];
+const tpLast=x=>(x.log||[])[(x.log||[]).length-1]||null;
+const tpCur=x=>tpLast(x)?.c||0;
+function tpNext(x){
+ const last=tpLast(x);if(!last)return '';let g=0,p='';
+ for(const e of x.log){if(e.c!==3){g=0;continue}if(!g||Math.round((pd(e.d)-pd(p))/864e5)>=7){g=Math.min(TPG.length,g+1);p=e.d}}
+ return add(last.d,last.c===1?2:last.c===2?5:TPG[g-1]);
+}
+const tpExam=cls=>{const T=today();return cls?cds().filter(x=>x.cls===cls&&isDate(x.date)&&x.date>=T).sort((a,b)=>a.date<b.date?-1:1)[0]||null:null};
+/* due now: subjects with an exam in the next 2 weeks first, then the topics you know least, then the longest overdue */
+function tpDueList(){
+ const T=today(),near={};for(const c of classes()){const e=tpExam(c.id);near[c.id]=e&&daysTo(e.date)<=14?0:1}
+ return topics().map(x=>({x,n:tpNext(x)})).filter(o=>o.n&&o.n<=T).sort((a,b)=>((near[a.x.cls]??1)-(near[b.x.cls]??1))||(tpCur(a.x)-tpCur(b.x))||(a.n<b.n?-1:a.n>b.n?1:0)).map(o=>o.x);
+}
+function tpPlanMap(){const T=today(),r={};for(const k of Object.keys(docs))if(/^w\d/.test(k))for(const[s,a]of Object.entries(docs[k]?.days||{}))if(s>=T)for(const i of a||[])if(i.tp&&!i.done&&(!r[i.tp]||s<r[i.tp].s))r[i.tp]={s,at:i.at};return r}
+function addTopics(cls,names){
+ const have=new Set(topics().filter(x=>x.cls===cls).map(x=>x.t.toLowerCase())),add2=[];
+ for(const raw of names){const t=String(raw).replace(/^\s*(?:[-*•–]|\d+[.)])\s+/,'').trim().slice(0,80);if(t&&!have.has(t.toLowerCase())){have.add(t.toLowerCase());add2.push({id:uid(),cls,t,log:[]})}}
+ if(add2.length)mutate('tp',{list:[]},d=>{d.list.push(...add2)});
+ return add2.length;
+}
+function tpRate(id,c){
+ const x=topics().find(z=>z.id===id);if(!x||!TPC[c])return;const T=today(),log=(x.log||[]).filter(e=>e.d!==T).concat({d:T,c}).slice(-20),n=tpNext({log});
+ withUndo('tp',`${x.t}: ${TPC[c][0].toLowerCase()}.${n<=MAX?` It comes back ${fD(n)}.`:''}`,d=>{const y=d.list.find(z=>z.id===id);if(y)y.log=log},{list:[]});
+}
+function tpPlan(id){
+ const x=topics().find(z=>z.id===id);if(!x)return;const T=today(),len=30;
+ for(let s=T,i=0;i<14&&s<=MAX;i++,s=add(s,1)){
+  if(tasks(s).filter(z=>z.tp&&!z.done).length>=3)continue;
+  let from=Math.max(freeFrom(s),HS()*60);if(s===T)from=Math.max(from,nowMin()+15);const t=slotFrom(s,from,len);if(t==null)continue;
+  const it={t:`Revise ${x.t}`,at:hm(t),dur:len,done:false,tp:x.id};if(clsOf(x.cls))it.cls=x.cls;
+  withUndo(wk(s),`Planned "${x.t}" for ${relL(s)} at ${fT(t)}`,d=>{d.days||(d.days={});(d.days[s]||(d.days[s]=[])).push(it)},{days:{},top:[]});return;
+ }
+ toast('No free time found in the next 2 weeks.');
+}
+const tpBtns=x=>{const cur=tpCur(x);return `<div class="tpb" role="group" aria-label="How well you know ${esc(x.t)}">${[1,2,3].map(c=>`<button data-a="tprate" data-id="${esc(x.id)}" data-c="${c}" aria-pressed="${cur===c}" aria-label="${TPC[c][0]}" title="${TPC[c][0]}" style="--t:${TPC[c][2]}">${TPC[c][1]}</button>`).join('')}</div>`};
+function tpRow(x,pm,due){
+ const l=tpLast(x),n=tpNext(x),p=pm[x.id],c=clsOf(x.cls),T=today();
+ const when=!l?'Not rated yet':`Revised ${relL(l.d)}${p?'':n<=T?'':n<=MAX?` · back ${relL(n)}`:''}`;
+ return `<div class="tpr"><div class="tpm"><button class="tt" data-a="tpedit" data-id="${esc(x.id)}">${esc(x.t)}</button><div class="meta">${due&&c?`<span class="pill" style="--b:${col(c.color)}">${esc(c.name)}</span>`:''}<span>${when}</span>${p?`<span class="pln">Planned ${relL(p.s)}${tm(p.at)!=null?' '+fT(tm(p.at)):''}</span>`:due?`<button class="ghost sm" data-a="tpplan" data-id="${esc(x.id)}">Plan 30 min</button>`:n&&n<=T?'<span class="late">Time to revise</span>':''}</div></div>${tpBtns(x)}</div>`;
+}
+function tpCard(){
+ const L=tpDueList();if(!L.length)return '';const pm=tpPlanMap();
+ return `<section class="card otp"><h3>Revise next</h3><p class="muted">Rate each one after you've gone over it.</p>${L.slice(0,3).map(x=>tpRow(x,pm,true)).join('')}<button class="ghost" data-a="tab" data-v="topics" style="margin-top:12px">${L.length>3?`See all ${L.length} due`:'All topics'}</button></section>`;
+}
+/* after ticking off a session planned from a topic, ask how it went (unless it was already rated today) */
+function tpAsk(id){
+ const x=topics().find(z=>z.id===id);if(!x||tpLast(x)?.d===today())return;
+ openDlg(`<h3>How did it go?</h3><p style="margin:0">How well do you know <b>${esc(x.t)}</b> now?</p><div class="tpq" role="radiogroup" aria-label="How well you know it">${[1,2,3].map(c=>`<label style="--t:${TPC[c][2]}"><input type="radio" name="c" value="${c}"${tpCur(x)===c?' checked':''}><i aria-hidden="true">${TPC[c][1]}</i>${TPC[c][0]}</label>`).join('')}</div>`,
+ f=>{if(!+f.c){toast('Pick how well you know it');return false}tpRate(id,+f.c)},null,'Save');
+}
+function tpDlg(id){
+ const x=topics().find(z=>z.id===id);if(!x)return;const l=(x.log||[]).slice(-8).reverse(),known=!!clsOf(x.cls);
+ openDlg(`<h3>Edit topic</h3><label class="fld">Topic<input name="t" required maxlength="80" value="${esc(x.t)}"></label>
+ <label class="fld">Subject<select name="cls">${known?'':'<option value="" selected>Other</option>'}${classes().map(c=>`<option value="${esc(c.id)}"${c.id===x.cls?' selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
+ <button type="button" class="ghost" data-x="plan">Plan a 30 min session</button>
+ ${l.length?`<div><p class="ckh" style="margin-top:0">When you revised it</p>${ckList(l.map(e=>`<li>${fD(e.d)} · ${TPC[e.c]?.[0]||''}</li>`))}</div>`:'<p class="muted" style="margin:0">Rate it on the Topics page to start tracking it.</p>'}`,
+ f=>{const t=(f.t||'').trim();if(!t)return false;mutate('tp',{list:[]},d=>{const y=d.list.find(z=>z.id===id);if(y){y.t=t;if(f.cls)y.cls=f.cls}})},
+ ()=>withUndo('tp','Topic deleted',d=>{d.list=d.list.filter(z=>z.id!==id)},{list:[]}),'Save',{plan:()=>tpPlan(id)});
+}
+function tpListDlg(cls){
+ const c=clsOf(cls);if(!c)return;
+ openDlg(`<h3>Add a list of topics</h3><p class="muted" style="margin:0">One ${esc(c.name)} topic per line. You can paste them from your study design, textbook contents or class notes.</p><textarea name="l" rows="9" class="plain" required aria-label="Topics, one per line" placeholder="Topic 1&#10;Topic 2&#10;Topic 3"></textarea>`,
+ f=>{const n=addTopics(cls,(f.l||'').split('\n').slice(0,100));if(!n){toast('No new topics in that list');return false}toast(`Added ${n} topic${n===1?'':'s'} to ${c.name}`)},null,'Add topics');
+}
+Object.assign(ACT,{
+ tprate:b=>tpRate(b.dataset.id,+b.dataset.c),
+ tpplan:b=>tpPlan(b.dataset.id),
+ tpedit:b=>tpDlg(b.dataset.id),
+ tplist:b=>{if(!ready){toast('Still loading your planner, one moment…');return}tpListDlg(b.dataset.c)},
+});
+V.topics=()=>{
+ const cl=classes(),L=topics(),pm=tpPlanMap(),due=tpDueList();
+ const head=`<div class="row head"><div><h2>Topics</h2><p>List what you're learning, then rate each topic every time you revise it. Shaky ones come back sooner.</p></div>${clsTabs('topics')}</div>`;
+ if(!cl.length&&!L.length)return head+'<div class="card"><p class="empty">Add your subjects on the Timetable page first, then list the topics for each one here.</p><button class="pri" data-a="tab" data-v="timetable">Add subjects</button></div>';
+ const groups=cl.map(c=>({c,l:L.filter(x=>x.cls===c.id)})),orph=L.filter(x=>!clsOf(x.cls));if(orph.length)groups.push({c:{id:'',name:'Other',color:'#6b6f86'},l:orph});
+ const n=c=>L.filter(x=>tpCur(x)===c).length,un=L.length-n(1)-n(2)-n(3);
+ return head+`<div class="tplg">${[1,2,3].map(c=>`<span style="--t:${TPC[c][2]}"><i aria-hidden="true">${TPC[c][1]}</i>${TPC[c][0]}${L.length?` · ${n(c)}`:''}</span>`).join('')}${un?`<span class="muted">${un} not rated yet</span>`:''}</div>
+ ${L.length?`<section class="card tpd"><h3>Revise next</h3>${due.length?due.slice(0,8).map(x=>tpRow(x,pm,true)).join('')+(due.length>8?`<p class="muted" style="margin:10px 0 0">And ${due.length-8} more in the lists below.</p>`:''):`<p class="empty" style="margin-bottom:0">${un===L.length?'Rate a few topics below and the ones to go over show up here.':'Nothing to go over right now. Topics show up here when it\'s time to revise them again.'}</p>`}</section>`:''}
+ <div class="gg">${groups.map(({c,l})=>{const k=[1,2,3].map(v=>l.filter(x=>tpCur(x)===v).length),e=tpExam(c.id),d=e?daysTo(e.date):0,id=esc(c.id);
+  return `<section class="card tpc" style="--b:${col(c.color)}"><div class="gh"><h3>${esc(c.name)}</h3>${l.length?`<span class="gbig" aria-label="${k[2]} of ${l.length} topics marked got it">${k[2]}/${l.length}</span>`:''}</div>
+  ${l.length?`<div class="tpbar" aria-hidden="true">${[3,2,1].map(v=>k[v-1]?`<i style="flex:${k[v-1]};background:${TPC[v][2]}"></i>`:'').join('')}${l.length-k[0]-k[1]-k[2]?`<i style="flex:${l.length-k[0]-k[1]-k[2]}"></i>`:''}</div>`:''}
+  ${e?`<p class="gneed">${esc(e.t)} ${d?`in ${d} day${d===1?'':'s'}`:'is today'}</p>`:''}
+  ${l.length?l.map(x=>tpRow(x,pm,false)).join(''):'<p class="empty">No topics yet.</p>'}
+  ${c.id?`<form class="add" data-f="topic" data-c="${id}"><input id="tpin-${id}" name="t" maxlength="80" placeholder="Add a topic" aria-label="New ${esc(c.name)} topic" autocomplete="off"><button>Add</button></form><button class="lnk" data-a="tplist" data-c="${id}">Paste a whole list</button>`:''}</section>`}).join('')}</div>`;
+};
+
+/* recap: adds up a week or a month from what's already in the planner. st.rc = {k:'w'|'m', a:any date in it} */
+const rcSpan=(k,a)=>k==='m'?[...Array(dim(+a.slice(0,4),+a.slice(5,7)-1))].map((_,i)=>a.slice(0,8)+pad(i+1)):weekDays(a);
+const rcShift=(k,a,n)=>{if(k==='w')return add(monday(a),7*n);const d=pd(a.slice(0,8)+'01');d.setMonth(d.getMonth()+n);return ds(d)};
+const rcId=(k,a)=>k+rcSpan(k,a)[0];
+const sumV=o=>Object.values(o).reduce((a,b)=>a+b,0);
+function rcData(all){
+ const T=today(),days=all.filter(s=>s>=MIN&&s<=T&&s<=MAX),A=days[0]||'',Z=days[days.length-1]||'',o={days,by:studyBy(days),per:days.map(s=>sumV(studyBy([s])))};
+ o.study=o.per.reduce((a,b)=>a+b,0);
+ o.hab=habits().map(x=>{const sn=sinceOf(x),l=days.filter(s=>s>=sn),d=l.filter(s=>isDone(x.id,s)).length;let p=weekly(x)?Math.round(l.length/7*x.per):l.filter(s=>isDone(x.id,s)||(!isSkip(x.id,s)&&!offDay(x,s)&&s!==T)).length;if(!p)p=d;return p?{x,d,p,pct:Math.min(100,Math.round(d/p*100))}:null}).filter(Boolean);
+ o.hd=o.hab.reduce((a,h)=>a+Math.min(h.d,h.p),0);o.hp=o.hab.reduce((a,h)=>a+h.p,0);o.hpct=o.hp?Math.round(o.hd/o.hp*100):null;
+ const linked=new Set();let things=0;
+ for(const s of days){for(const x of tasks(s))if(x.done){things++;if(x.td)linked.add(x.td)}things+=occ(s).filter(r=>repDone(r,s)).length}
+ for(const s of days)things+=(docs[mk(s)]?.tdn||[]).filter(e=>e&&e.d===+s.slice(8)&&!linked.has(e.i)).length;
+ o.things=things;
+ o.md=days.map(s=>({s,v:moodOf(s),l:String(docs[mk(s)]?.ml?.[+s.slice(8)]||'').trim()}));
+ const mv=o.md.filter(m=>m.v);o.mn=mv.length;o.mood=mv.length?mv.reduce((a,m)=>a+m.v,0)/mv.length:null;
+ o.tpr=0;o.up=[];
+ for(const x of topics()){const l=(x.log||[]).filter(e=>e.d>=A&&e.d<=Z);if(!l.length||!A)continue;o.tpr++;const b=(x.log||[]).filter(e=>e.d<A).pop()||l[0];if(l[l.length-1].c>b.c)o.up.push(x)}
+ o.gr=A?(docs.grades?.list||[]).filter(g=>+g.of>0&&g.d>=A&&g.d<=Z).sort((a,b)=>a.d<b.d?-1:1):[];
+ o.any=!!(o.study||o.hd||o.things||o.mn||o.tpr||o.gr.length||o.md.some(m=>m.l));
+ return o;
+}
+const hrsS=m=>m<60?`${Math.round(m)} min`:`${(m/60).toFixed(1).replace(/\.0$/,'')} hr${m===60?'':'s'}`;
+function rcWins(o,p,k){
+ const w=[],dn=s=>k==='w'?WD[pd(s).getDay()]:fD(s);
+ if(p&&o.study-p.study>=15&&p.study)w.push(`You studied ${durTxt(o.study-p.study)} more than ${k==='w'?'the week before':'the month before'}.`);
+ if(o.study){const i=o.per.indexOf(Math.max(...o.per));w.push(`${dn(o.days[i])} was your biggest study day, with ${durTxt(o.per[i])}.`)}
+ const h=o.hab.filter(h=>h.p>=3&&h.pct>=50).sort((a,b)=>b.pct-a.pct||b.d-a.d)[0];
+ if(h)w.push(`${esc(h.x.name)} was your steadiest habit: ${h.d>=h.p&&weekly(h.x)?`${h.d} times`:`${h.d} of ${h.p} ${weekly(h.x)?'times':'days'}`}.`);
+ if(o.up.length)w.push(`You know ${o.up.length===1?'a topic':o.up.length+' topics'} better than before: ${o.up.slice(0,3).map(x=>esc(x.t)).join(', ')}${o.up.length>3?` and ${o.up.length-3} more`:''}.`);
+ const g=o.gr.slice().sort((a,b)=>b.sc/b.of-a.sc/a.of)[0];
+ if(g)w.push(`Top result: ${Math.round(g.sc/g.of*100)}% for ${esc(g.t||'a result')}${clsOf(g.cls)?` in ${esc(clsOf(g.cls).name)}`:''}.`);
+ const b=o.md.filter(m=>m.v>=4).sort((a,c)=>c.v-a.v||(c.l?1:0)-(a.l?1:0))[0];
+ if(b)w.push(`${dn(b.s)} was ${b.v===5?'a great':'a good'} day${b.l?`: “${esc(b.l)}”`:'.'}`);
+ if(!w.length&&o.things)w.push(`You ticked off ${o.things} thing${o.things===1?'':'s'}.`);
+ return w.slice(0,5);
+}
+function rcTry(o,k){
+ if(k==='w'){const g=classes().filter(c=>+c.sg&&(o.by[c.id]||0)<+c.sg/2).sort((a,b)=>(o.by[a.id]||0)/a.sg-(o.by[b.id]||0)/b.sg)[0];if(g)return `${esc(g.name)} got ${o.by[g.id]?durTxt(o.by[g.id]):'no time'} of its ${durTxt(+g.sg)} goal. Put one session in early next week.`}
+ const r=tpDueList().filter(x=>tpCur(x)===1);if(r.length)return `${esc(r[0].t)} still needs work. One 30 minute session on it would help most.`;
+ const h=o.hab.filter(h=>h.p>=4&&h.pct<50).sort((a,b)=>a.pct-b.pct)[0];if(h)return `${esc(h.x.name)} was hard to keep up. Make it smaller, or set it to a few days a week.`;
+ if(!o.study&&classes().length)return 'No study time was logged. The focus timer on the Today page counts it for you.';
+ if(o.mn<3)return 'Log your mood in the evening and the next recap can show your good days.';
+ return 'Nothing to fix. Keep doing what you\'re doing.';
+}
+function rcSeen(id){const l=(lsGet('p27rc')||'').split(' ').filter(Boolean);if(!l.includes(id))lsSet('p27rc',[...l,id].slice(-12).join(' '))}
+function recapNudge(){
+ const T=today(),n=nowMin(),w=dow(T),dn=+T.slice(8),c=[],seen=(lsGet('p27rc')||'').split(' ');
+ if(dn===rcSpan('m',T).length&&n>=17*60)c.push(['m',T]);else if(dn<=2)c.push(['m',add(T,-dn)]);
+ if(w===6&&n>=17*60)c.push(['w',T]);else if(w===0)c.push(['w',add(T,-1)]);
+ for(const[k,a]of c){if(a<MIN||seen.includes(rcId(k,a))||!rcData(rcSpan(k,a)).any)continue;
+  return `<div class="ritual"><span><b>Your ${k==='m'?MN[+a.slice(5,7)-1]:'week'} recap is ready.</b> See how it went.</span><button class="pri" data-a="rcopen" data-k="${k}" data-d="${a}">See recap</button><button class="ghost" data-a="rcx" data-w="${rcId(k,a)}">Not now</button></div>`}
+ return '';
+}
+V.recap=()=>{
+ const T=today();if(!st.rc)st.rc={k:'w',a:clamp(dow(T)===0&&add(T,-1)>=MIN?add(T,-1):T)};
+ const {k,a}=st.rc,all=rcSpan(k,a),end=all[all.length-1],o=rcData(all),full=end<T||(end===T&&nowMin()>=17*60),pv=rcSpan(k,rcShift(k,a,-1));
+ if(end<=T)rcSeen(rcId(k,a));
+ const pd0=pv[0]>=MIN?rcData(end<=T?pv:pv.slice(0,o.days.length)):null,p=pd0?.any?pd0:null,per=k==='w'?'week':'month',b=pd(all[0]),e=pd(end);
+ const canP=rcShift(k,a,-1)>=(k==='w'?monday(MIN):MIN),canN=rcShift(k,a,1)<=T&&rcShift(k,a,1)<=MAX,recent=add(end,7)>=T;
+ const name=k==='m'?MN[b.getMonth()]:`${MN[b.getMonth()].slice(0,3)} ${b.getDate()} – ${MN[e.getMonth()].slice(0,3)} ${e.getDate()}`;
+ const head=`<div class="row head"><div class="dn"><button class="nb" data-a="rcgo" data-n="-1" aria-label="Previous ${per}"${canP?'':' disabled'}>‹</button><div><h2>${k==='m'?`Your ${name}`:'Your week'}</h2><p>${k==='m'?b.getFullYear():name}${full?'':' · so far'}</p></div><button class="nb" data-a="rcgo" data-n="1" aria-label="Next ${per}"${canN?'':' disabled'}>›</button></div>
+ <div class="seg sp" role="group" aria-label="Recap for"><button data-a="rck" data-k="w" aria-pressed="${k==='w'}">Week</button><button data-a="rck" data-k="m" aria-pressed="${k==='m'}">Month</button></div></div>`;
+ if(!o.any)return head+`<div class="card"><p class="empty" style="margin:0">Nothing logged ${full?`that ${per}`:`this ${per} yet`}. Tick off plans and habits, use the focus timer or log your mood, and it all adds up here.</p></div>`;
+ const cmp=(c,q,f)=>q==null?'':c>q?`<small class="up">▲ up from ${f(q)}</small>`:`<small>${end<=T?`${per} before`:`same days last ${per}`}: ${f(q)}</small>`;
+ const tile=(n,l,c)=>`<div class="stat card"><b>${n}</b><span>${l}</span>${c}</div>`;
+ const wins=rcWins(o,p,k),mx=Math.max(1,...Object.values(o.by));
+ const bars=k==='w'?all.map(s=>[WD7[dow(s)].slice(0,2),o.per[o.days.indexOf(s)]||0]):Object.values(o.days.reduce((r,s,i)=>{const m=monday(s);(r[m]||(r[m]=[pd(s).getDate()+' '+MN[b.getMonth()].slice(0,3),0]))[1]+=o.per[i];return r},{})),bm=Math.max(30,...bars.map(x=>x[1]));
+ const notes=o.md.filter(m=>m.l),nl=notes.map(m=>`<li><b>${k==='w'?WD7[dow(m.s)]:fD(m.s)}</b> ${m.v?`<span aria-label="${MOODS[m.v-1][1]}">${MOODS[m.v-1][2]}</span> `:''}${esc(m.l)}</li>`);
+ const w=docs[wk(all[0])]||{},rv=w.review||{},from=end<T?T:add(end,1),to=add(from,k==='w'?6:30);
+ const up=recent?[...cds().filter(x=>isDate(x.date)&&x.date>=from&&x.date<=to).map(x=>[x.date,x.t]),...todos().filter(x=>!x.done&&isDate(x.due)&&x.due>=from&&x.due<=to).map(x=>[x.due,'Due: '+x.t])].sort((x,y)=>x[0]<y[0]?-1:1).slice(0,8):[];
+ return head+`<div class="stats rcs">${tile(hrsS(o.study),'studied',cmp(o.study,p?.study,hrsS))}${o.hpct!=null?tile(o.hpct+'%','of habits kept',cmp(o.hpct,p?.hpct,x=>x+'%')):''}${tile(o.things,o.things===1?'thing done':'things done',cmp(o.things,p?.things,x=>x))}${o.mood!=null?tile(`<span class="rce" aria-hidden="true">${MOODS[Math.round(o.mood)-1][2]}</span>${o.mood.toFixed(1)}`,'average mood out of 5',cmp(+o.mood.toFixed(1),p?.mood==null?null:+p.mood.toFixed(1),x=>x.toFixed(1))):''}</div>
+ <div class="cols">
+ <section class="card"><h3>What went well</h3>${wins.length?`<ul class="rcw">${wins.map(x=>`<li>${x}</li>`).join('')}</ul>`:'<p class="empty">A quiet one. That\'s fine too.</p>'}
+  ${recent?`<p class="rct"><b>One thing to try</b>${rcTry(o,k)}</p>`:''}</section>
+ <section class="card"><h3>Study</h3>${o.study?`<div class="fdays" style="grid-template-columns:repeat(${bars.length},minmax(0,1fr))" aria-hidden="true">${bars.map(([l,v])=>`<div><span class="fb"><i style="height:${Math.round(v/bm*100)}%"></i></span><span>${l}</span></div>`).join('')}</div>
+  ${k==='w'?studyRows(o.by,true):[...classes().filter(c=>o.by[c.id]).map(c=>[c.name,col(c.color),o.by[c.id]]),...(o.by['']?[['No subject','#6b6f86',o.by['']]]:[])].sort((x,y)=>y[2]-x[2]).map(([n,c,m])=>`<div class="sgr" style="--b:${c}"><div class="row"><span class="pill">${esc(n)}</span><span class="muted">${durTxt(m)}</span></div><div class="bar"><i style="width:${Math.round(m/mx*100)}%;background:var(--b)"></i></div></div>`).join('')}`:'<p class="empty">No study time logged. The focus timer and ticked-off study plans count here.</p>'}
+  ${o.tpr?`<p class="gneed">${o.tpr} topic${o.tpr===1?'':'s'} revised${o.up.length?`, ${o.up.length} going better`:''}</p>`:''}</section>
+ ${o.hab.length?`<section class="card"><h3>Habits</h3>${o.hab.slice().sort((x,y)=>y.pct-x.pct).map(h=>`<div class="rch" ${habOf(h.x)}><div class="row"><span>${esc(h.x.name)}</span><b>${h.d}/${h.p}${h.pct>=100?' ✓':''}</b></div><div class="bar"><i style="width:${h.pct}%;background:var(--h)"></i></div></div>`).join('')}</section>`:''}
+ <section class="card"><h3>Mood</h3>${o.mn?(k==='w'?`<div class="rcm">${all.map(s=>{const v=moodOf(s);return `<div><span class="e"${v?` role="img" aria-label="${MOODS[v-1][1]}"`:' aria-label="Not logged"'}>${v?MOODS[v-1][2]:'·'}</span>${WD7[dow(s)].slice(0,2)}</div>`}).join('')}</div>`:MOODS.slice().reverse().map(([v,l,em,c])=>{const n=o.md.filter(m=>m.v===v).length;return n?`<div class="rch" style="--h:${c}"><div class="row"><span><span aria-hidden="true">${em}</span> ${l}</span><b>${n} day${n===1?'':'s'}</b></div><div class="bar"><i style="width:${Math.round(n/o.mn*100)}%;background:var(--h)"></i></div></div>`:''}).join('')):'<p class="empty">No moods logged.</p>'}
+  ${nl.length?(nl.length>7?`<ul class="rcn">${nl.slice(-7).join('')}</ul><details><summary>Earlier days (${nl.length-7})</summary><ul class="rcn">${nl.slice(0,-7).join('')}</ul></details>`:`<ul class="rcn">${nl.join('')}</ul>`):''}</section>
+ ${o.gr.length?`<section class="card"><h3>Results</h3>${o.gr.map(g=>`<div class="rcg"><span>${esc(g.t||'Result')}<small>${esc(clsOf(g.cls)?.name||'Other')} · ${fD(g.d)}</small></span><b>${Math.round(g.sc/g.of*100)}%</b></div>`).join('')}</section>`:''}
+ <section class="card"><h3>Your words</h3>${k==='w'?`<label class="fld">What went well?<textarea id="rv-good" data-rv="good" data-wk="${all[0]}" rows="2">${esc(rv.good||'')}</textarea></label><label class="fld" style="margin-top:8px">What drained me?<textarea id="rv-drain" data-rv="drain" data-wk="${all[0]}" rows="2">${esc(rv.drain||'')}</textarea></label>`:`<label class="fld">Month notes<textarea id="mnotes" data-k="${mk(all[0])}" rows="5" placeholder="Wins, lessons, what to change next month">${esc(docs[mk(all[0])]?.notes||'')}</textarea></label>`}</section>
+ ${recent?`<section class="card"><h3>Coming up</h3>${up.length?`<ul class="ckl">${up.map(([d,t])=>`<li><b>${rel(d)}</b> ${esc(t)}</li>`).join('')}</ul>`:`<p class="empty" style="margin-bottom:0">Nothing due in the next ${k==='w'?'week':'month'}.</p>`}${k==='w'&&add(all[0],7)<=MAX?'<button class="pri" data-a="rcplan" style="margin-top:14px">Plan next week</button>':''}</section>`:''}
+ </div>`;
+};
+Object.assign(ACT,{
+ rcopen:b=>{st.rc={k:b.dataset.k==='m'?'m':'w',a:b.dataset.d};go('recap')},
+ rcx:b=>{rcSeen(b.dataset.w);render()},
+ rck:b=>{const T=today(),k=b.dataset.k,l=rcSpan(st.rc.k,st.rc.a);if(k===st.rc.k)return;const z=l[l.length-1];st.rc={k,a:clamp(z>T?T:k==='m'&&l[0]<MIN?z:l[0]<MIN?MIN:k==='w'?z:l[0])};render()},
+ rcgo:b=>{st.rc={k:st.rc.k,a:rcShift(st.rc.k,st.rc.a,+b.dataset.n)};render()},
+ rcplan:()=>{const m=add(monday(st.rc.a),7);if(m>MAX)return;go('week');st.wk=m;refocus='top0';render();$('#top0')?.scrollIntoView({block:'center'})},
 });
