@@ -24,8 +24,14 @@ async function sheets(path, init = {}) {
   const token = await auth.getAccessToken();
   const res = await fetch(API + path, { ...init, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...init.headers } });
   if (!res.ok) {
+    // Only Google's short reason codes go in the log (like SERVICE_DISABLED), never its message,
+    // which can name the project or the account.
+    const body = await res.json().catch(() => ({}));
+    const codes = [body.error?.status, ...(body.error?.details || []).map((d) => d.reason)]
+      .filter((c) => typeof c === 'string' && /^[A-Z_]{3,60}$/.test(c));
+    const why = codes.length ? ` [${[...new Set(codes)].join(', ')}]` : '';
     const hint = res.status === 403 ? ' (is the sheet shared with the service account, and is the Sheets API turned on?)' : '';
-    throw new Error(`Sheets API answered ${res.status}${hint}`);
+    throw new Error(`Sheets API answered ${res.status}${why}${hint}`);
   }
   return res.json();
 }
