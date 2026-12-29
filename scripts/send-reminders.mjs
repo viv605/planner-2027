@@ -34,22 +34,27 @@ for (const d of (await db.collectionGroup('push').get()).docs) {
 
 let users = 0, devices = 0, delivered = 0, skipped = 0, dropped = 0;
 
+// Returns false if every device failed for a reason that may pass (like the push service being down), so it's tried again next run.
 async function send(uid, subs, gone, payload) {
+  let ok = 0, retry = 0;
   for (const [sid, s] of subs) {
     if (gone.has(sid)) continue;
     try {
       await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, payload, { TTL: 3600, urgency: 'high' });
       delivered++;
+      ok++;
     } catch (e) {
       if (e.statusCode === 404 || e.statusCode === 410) {
         gone.add(sid);
         dropped++;
         await db.doc(`users/${uid}/push/subs`).update({ [sid]: FieldValue.delete() });
       } else {
+        if (!(e.statusCode >= 400 && e.statusCode < 500) || e.statusCode === 429) retry++;
         console.error('push failed with status', e.statusCode || 'unknown');
       }
     }
   }
+  return ok > 0 || !retry;
 }
 for (const [uid, u] of groups) {
   const subs = Object.entries(u.subs || {}).filter(([, s]) => s && s.endpoint && s.keys);
@@ -88,7 +93,7 @@ for (const [uid, u] of groups) {
       if (!x.hid) body = `${left.length} left today: ${left.slice(0, 3).map(h => h.name).join(', ')}${left.length > 3 ? '…' : ''}`;
     }
     const payload = JSON.stringify({ title: x.title || '2027 planner', body, tag: x.id, url: x.url || './' });
-    await send(uid, subs, gone, payload);
+    if (!(await send(uid, subs, gone, payload))) sent.delete(x.id);
   }
   const keep = [...sent].filter(id => items.some(x => x.id === id && x.at > now - KEEP));
   await db.doc(`users/${uid}/push/sent`).set({ ids: keep, at: now }, { merge: true });

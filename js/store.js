@@ -38,12 +38,26 @@ export const reset = email => fb.au.sendPasswordResetEmail(fb.auth, email);
 export const google = () => fb.au.signInWithPopup(fb.auth, new fb.au.GoogleAuthProvider());
 export const logOut = () => fb.au.signOut(fb.auth);
 
+// Drops the connection and opens a new one. Anything waiting to be sent is kept.
+export const reconnect = async () => { await fb.fs.disableNetwork(fb.db); await fb.fs.enableNetwork(fb.db); };
+
 // Every planner section is one document under users/{uid}/planner/{key}.
 export const listen = (uid, next, error) =>
   fb.fs.onSnapshot(fb.fs.collection(fb.db, 'users', uid, 'planner'), { includeMetadataChanges: true }, next, error);
 
-export const write = (uid, key, data) =>
-  fb.fs.setDoc(fb.fs.doc(fb.db, 'users', uid, 'planner', key), data);
+// Saving reads the server's current copy and writes the merged result in one transaction, so two devices can't
+// overwrite each other. It only works online: app.js keeps unsent changes on the device and sends them again.
+export const commit = (uid, key, merge) =>
+  fb.fs.runTransaction(fb.db, async tx => {
+    // the library retries by itself, so stop if someone else has signed in since
+    if (fb.auth.currentUser && fb.auth.currentUser.uid !== uid) throw Object.assign(new Error('signed out'), { code: 'cancelled' });
+    const ref = fb.fs.doc(fb.db, 'users', uid, 'planner', key);
+    const snap = await tx.get(ref);
+    const cur = snap.exists() ? snap.data() : undefined;
+    const out = merge(cur);
+    if (out !== cur) tx.set(ref, out);
+    return out;
+  });
 
 // Reminders live under users/{uid}/push: "schedule" (what to send and when),
 // "subs" (one entry per device that turned reminders on) and "sent" (kept by the sender).

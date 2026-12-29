@@ -95,6 +95,15 @@ Setup (once):
 
 The sheet's id is in `sheet-sync.mjs`. To use another sheet, set a repository variable `PLANNER_SHEET_ID` and pass it to the step in `reminders.yml`. The logic is tested with `node --test scripts/sheet-lib.test.mjs`.
 
+## How saving works
+- Every change is kept on the device first, then sent. If there's no signal, or the app is closed too quickly, it's sent the next time the app is open and online.
+- Saves are merged with what's already on the server ([`js/merge.js`](js/merge.js)), so two devices can't overwrite each other. If both change the same detail, the one that saves last wins. A delete never beats an edit.
+- Firebase's library can lose its connection without noticing, so the app opens a fresh one when you come back to it, and every couple of minutes while it's on screen.
+- The planner can't be edited until it has loaded once, so a blank planner is never saved over the real one.
+- Daily backups: Settings → Your data → Restore a backup.
+
+Tests, no install needed: `node --test scripts/merge.test.mjs scripts/sheet-lib.test.mjs`
+
 ## Moving data from the Claude version
 1. In the Claude planner, tap **Copy my data** at the bottom of the page.
 2. In this app, tap **Import data** at the bottom, paste, and tap **Import**.
@@ -112,6 +121,7 @@ Then open <http://localhost:8127>. Until `firebase-config.js` is filled in, the 
 | `css/app.css` | All styles, including the covers and the iPhone tab bar |
 | `js/app.js` | The planner itself |
 | `js/store.js` | Firebase sign-in and sync |
+| `js/merge.js` | Joins up changes made on two devices |
 | `js/firebase-config.js` | Your Firebase project's settings |
 | `sw.js` | Offline support |
 | `manifest.webmanifest`, `icons/` | App name and icons for the home screen |
